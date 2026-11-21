@@ -1,5 +1,9 @@
 # Pengujian Sikatri AR Lab
 
+## Verifikasi kesiapan database pada Docker
+
+Pada image standalone, halaman Masuk merespons HTTP 200 saat database uji masih memakai skema awal. Endpoint /api/kesehatan mengembalikan HTTP 503 dan Docker menandai kontainer unhealthy. Setelah skrip pembaruan skema dan SQL aturan akses diterapkan bersama, endpoint mengembalikan HTTP 200 dan kontainer yang sama berubah menjadi healthy. Pemeriksaan juga lulus saat port internal diubah ke 3030. Endpoint memakai respons tanpa cache.
+
 ## Verifikasi serah terima Docker
 
 Docker Compose memvalidasi konfigurasi dan membangun image Next.js standalone. Kontainer produksi berjalan sebagai pengguna `nextjs` dan health check berhasil pada halaman Masuk. Lingkungan uji membuka aplikasi di loopback dengan PostgreSQL 16 dan layanan Auth tiruan. ESLint, TypeScript, 13 uji unit dan 21 skenario Playwright lulus. Playwright selesai dalam 3,1 menit. Data uji terpisah dari data kelas. Konfigurasi VPS memakai proyek Supabase milik pemilik dan port loopback untuk reverse proxy HTTPS.

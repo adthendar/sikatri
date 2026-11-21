@@ -33,7 +33,7 @@ docker compose --env-file .env config --quiet
 docker compose --env-file .env up -d --build --wait
 ```
 
-Periksa status healthcheck container:
+Periksa status kontainer. Health check memakai endpoint /api/kesehatan untuk memeriksa koneksi PostgreSQL, skema persetujuan, dan view rekap. Jika status unhealthy, cocokkan tujuan database di file konfigurasi dan terapkan langkah inisialisasi atau migrasi pada bagian 5 sesuai kondisi skema.
 
 ```bash
 docker compose ps
