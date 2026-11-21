@@ -44,12 +44,7 @@ export async function POST(request: Request) {
 
     // Pastikan email terdaftar di tabel instruktur (FR-90)
     const instruktur = await prisma.instruktur.findFirst({
-      where: {
-        email: {
-          equals: data.user.email,
-          mode: "insensitive",
-        },
-      },
+      where: { authUserId: data.user.id },
       select: {
         id: true,
         nama: true,

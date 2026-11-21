@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useState } from "react";
+import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Plus, Save, Trash2, Upload } from "lucide-react";
 import { Card } from "@/components/ui/Card";
@@ -26,7 +27,6 @@ interface MateriRow {
   id: string;
   urutan: number;
   judul: string;
-  geniallyUrl: string;
   aktif: boolean;
 }
 
@@ -54,7 +54,6 @@ interface LangkahRow {
 interface TautanTesRow {
   id: string;
   jenis: JenisTesType;
-  url: string;
   aktif: boolean;
 }
 
@@ -102,9 +101,7 @@ export function KontenClient({
 
   // State form tambah materi
   const [newMateri, setNewMateri] = useState({
-    urutan: initialMateri.length + 1,
     judul: "",
-    geniallyUrl: "",
   });
 
   // State form tambah sikatri
@@ -145,34 +142,6 @@ export function KontenClient({
     router.push(`/instruktur/konten?tab=${tab}`);
   };
 
-  // --- MATERI HANDLERS ---
-  const handleSimpanMateri = async (item: MateriRow) => {
-    setBusyKey(`materi-${item.id}`);
-    try {
-      const res = await fetch("/api/instruktur/konten", {
-        method: "PUT",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          tipe: "materi",
-          id: item.id,
-          urutan: Number(item.urutan),
-          judul: item.judul,
-          geniallyUrl: item.geniallyUrl,
-          aktif: item.aktif,
-        }),
-      });
-      const data = (await res.json().catch(() => ({}))) as { error?: string };
-      if (!res.ok) {
-        showToast(data.error || "Gagal menyimpan materi", "error");
-        return;
-      }
-      showToast("Materi berhasil diperbarui", "success");
-      await refreshAll();
-    } finally {
-      setBusyKey(null);
-    }
-  };
-
   const handleTambahMateri = async (e: React.FormEvent) => {
     e.preventDefault();
     setBusyKey("tambah-materi");
@@ -182,31 +151,22 @@ export function KontenClient({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           tipe: "materi",
-          urutan: Number(newMateri.urutan),
           judul: newMateri.judul,
-          geniallyUrl: newMateri.geniallyUrl,
-          aktif: true,
         }),
       });
-      const data = (await res.json().catch(() => ({}))) as { error?: string };
-      if (!res.ok) {
-        showToast(data.error || "Gagal menambah materi", "error");
+      const data = (await res.json().catch(() => ({}))) as { error?: string; item?: { id: string } };
+      if (!res.ok || !data.item) {
+        showToast(data.error || "Gagal menambah modul.", "error");
         return;
       }
-      setNewMateri({
-        urutan: materiList.length + 2,
-        judul: "",
-        geniallyUrl: "",
-      });
-      showToast("Materi baru ditambahkan", "success");
-      await refreshAll();
+      router.push("/instruktur/konten/editor/materi/" + data.item.id);
     } finally {
       setBusyKey(null);
     }
   };
 
   const handleHapusItem = async (
-    tipe: "materi" | "jenis_sikatri" | "langkah_praktik",
+    tipe: "jenis_sikatri" | "langkah_praktik",
     id: string
   ) => {
     setBusyKey(`hapus-${id}`);
@@ -222,32 +182,6 @@ export function KontenClient({
         return;
       }
       showToast("Konten dihapus", "info");
-      await refreshAll();
-    } finally {
-      setBusyKey(null);
-    }
-  };
-
-  // --- TAUTAN TES HANDLER ---
-  const handleSimpanTes = async (item: TautanTesRow) => {
-    setBusyKey(`tes-${item.jenis}`);
-    try {
-      const res = await fetch("/api/instruktur/konten", {
-        method: "PUT",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          tipe: "tautan_tes",
-          jenis: item.jenis,
-          url: item.url,
-          aktif: item.aktif,
-        }),
-      });
-      const data = (await res.json().catch(() => ({}))) as { error?: string };
-      if (!res.ok) {
-        showToast(data.error || "Gagal menyimpan tautan tes", "error");
-        return;
-      }
-      showToast(`${LABEL_TES[item.jenis]} berhasil disimpan`, "success");
       await refreshAll();
     } finally {
       setBusyKey(null);
@@ -392,8 +326,7 @@ export function KontenClient({
           Kelola Konten Pembelajaran
         </h1>
         <p className="mt-1 text-sm text-teks-redup">
-          Perbarui materi Genially, tautan Google Form, gambar PNG sikatri, dan
-          langkah praktik tanpa perlu mengubah kode.
+          Sunting modul, kuis, dan instrumen penilaian. Simpan draf dan lihat tampilan peserta sebelum menerbitkan.
         </p>
       </div>
 
@@ -401,7 +334,7 @@ export function KontenClient({
       <div className="flex flex-wrap gap-2 border-b border-garis pb-3">
         {(
           [
-            { key: "materi", label: "Materi dan Tautan Tes" },
+            { key: "materi", label: "Materi dan Tes" },
             { key: "sikatri", label: "Jenis Sikatri" },
             { key: "langkah", label: "Langkah Praktik" },
           ] as const
@@ -422,254 +355,49 @@ export function KontenClient({
         ))}
       </div>
 
-      {/* TAB 1: MATERI & TAUTAN TES */}
       {tabAktif === "materi" && (
         <div className="space-y-6">
-          <section className="space-y-3">
-            <h2 className="font-judul text-xl font-bold text-teks">
-              Daftar Materi Genially
-            </h2>
-
+          <section aria-labelledby="daftar-modul" className="space-y-3">
+            <h2 id="daftar-modul" className="font-judul text-xl font-bold">Modul pembelajaran</h2>
             {materiList.map((item) => (
-              <Card key={item.id} padding="md" className="space-y-3">
-                <div className="grid grid-cols-1 gap-3 sm:grid-cols-12">
-                  <div className="sm:col-span-2">
-                    <label className="block text-xs font-semibold text-teks-redup mb-1">
-                      Urutan
-                    </label>
-                    <input
-                      type="number"
-                      min={1}
-                      value={item.urutan}
-                      onChange={(e) =>
-                        setMateriList((prev) =>
-                          prev.map((m) =>
-                            m.id === item.id
-                              ? { ...m, urutan: Number(e.target.value) }
-                              : m
-                          )
-                        )
-                      }
-                      className="min-h-[42px] w-full rounded-[10px] border border-garis bg-latar px-3 text-sm"
-                    />
-                  </div>
-                  <div className="sm:col-span-4">
-                    <label className="block text-xs font-semibold text-teks-redup mb-1">
-                      Judul Materi
-                    </label>
-                    <input
-                      type="text"
-                      value={item.judul}
-                      onChange={(e) =>
-                        setMateriList((prev) =>
-                          prev.map((m) =>
-                            m.id === item.id ? { ...m, judul: e.target.value } : m
-                          )
-                        )
-                      }
-                      className="min-h-[42px] w-full rounded-[10px] border border-garis bg-latar px-3 text-sm"
-                    />
-                  </div>
-                  <div className="sm:col-span-6">
-                    <label className="block text-xs font-semibold text-teks-redup mb-1">
-                      URL Genially
-                    </label>
-                    <input
-                      type="url"
-                      value={item.geniallyUrl}
-                      onChange={(e) =>
-                        setMateriList((prev) =>
-                          prev.map((m) =>
-                            m.id === item.id
-                              ? { ...m, geniallyUrl: e.target.value }
-                              : m
-                          )
-                        )
-                      }
-                      className="min-h-[42px] w-full rounded-[10px] border border-garis bg-latar px-3 text-sm"
-                    />
-                  </div>
+              <Card key={item.id} padding="md" className="flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <h3 className="font-semibold">{item.urutan}. {item.judul}</h3>
+                  <p className="text-sm text-teks-redup">{item.aktif ? "Tampil ke peserta" : "Tersembunyi dari peserta"}</p>
                 </div>
-
-                <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
-                  <label className="inline-flex items-center gap-2 text-sm text-teks cursor-pointer">
-                    <input
-                      type="checkbox"
-                      checked={item.aktif}
-                      onChange={(e) =>
-                        setMateriList((prev) =>
-                          prev.map((m) =>
-                            m.id === item.id
-                              ? { ...m, aktif: e.target.checked }
-                              : m
-                          )
-                        )
-                      }
-                      className="h-4 w-4 accent-utama"
-                    />
-                    <span>Tampilkan ke peserta</span>
-                  </label>
-
-                  <div className="flex items-center gap-2">
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="sm"
-                      loading={busyKey === `hapus-${item.id}`}
-                      leftIcon={<Trash2 className="h-4 w-4 text-bahaya" />}
-                      onClick={() => handleHapusItem("materi", item.id)}
-                      className="text-bahaya"
-                    >
-                      Hapus
-                    </Button>
-                    <Button
-                      type="button"
-                      variant="primary"
-                      size="sm"
-                      loading={busyKey === `materi-${item.id}`}
-                      leftIcon={<Save className="h-4 w-4" />}
-                      onClick={() => handleSimpanMateri(item)}
-                    >
-                      Simpan
-                    </Button>
-                  </div>
-                </div>
+                <Link href={"/instruktur/konten/editor/materi/" + item.id}
+                  className="inline-flex min-h-[44px] items-center rounded-lg border border-garis px-4 text-sm font-semibold text-utama-gelap">
+                  Sunting modul
+                </Link>
               </Card>
             ))}
-
-            {/* Tambah Materi Baru */}
             <Card padding="md">
-              <h3 className="font-isi text-sm font-bold text-teks mb-3">
-                Tambah Materi Baru
-              </h3>
-              <form
-                onSubmit={handleTambahMateri}
-                className="grid grid-cols-1 gap-3 sm:grid-cols-12"
-              >
-                <div className="sm:col-span-2">
-                  <input
-                    type="number"
-                    min={1}
-                    required
-                    placeholder="Urutan"
-                    value={newMateri.urutan}
-                    onChange={(e) =>
-                      setNewMateri((p) => ({
-                        ...p,
-                        urutan: Number(e.target.value),
-                      }))
-                    }
-                    className="min-h-[44px] w-full rounded-[10px] border border-garis bg-latar px-3 text-sm"
-                  />
-                </div>
-                <div className="sm:col-span-4">
-                  <input
-                    type="text"
-                    required
-                    placeholder="Judul materi"
-                    value={newMateri.judul}
-                    onChange={(e) =>
-                      setNewMateri((p) => ({ ...p, judul: e.target.value }))
-                    }
-                    className="min-h-[44px] w-full rounded-[10px] border border-garis bg-latar px-3 text-sm"
-                  />
-                </div>
-                <div className="sm:col-span-4">
-                  <input
-                    type="url"
-                    required
-                    placeholder="https://view.genially.com/..."
-                    value={newMateri.geniallyUrl}
-                    onChange={(e) =>
-                      setNewMateri((p) => ({
-                        ...p,
-                        geniallyUrl: e.target.value,
-                      }))
-                    }
-                    className="min-h-[44px] w-full rounded-[10px] border border-garis bg-latar px-3 text-sm"
-                  />
-                </div>
-                <div className="sm:col-span-2">
-                  <Button
-                    type="submit"
-                    variant="secondary"
-                    size="sm"
-                    fullWidth
-                    loading={busyKey === "tambah-materi"}
-                    leftIcon={<Plus className="h-4 w-4" />}
-                  >
-                    Tambah
-                  </Button>
-                </div>
+              <form onSubmit={handleTambahMateri} className="flex flex-wrap items-end gap-3">
+                <label className="min-w-0 flex-1 space-y-1">
+                  <span className="block text-sm font-semibold">Judul modul baru</span>
+                  <input required maxLength={200} value={newMateri.judul}
+                    onChange={(event) => setNewMateri({ ...newMateri, judul: event.target.value })}
+                    className="min-h-[44px] w-full rounded-lg border border-garis bg-latar px-3 text-sm" />
+                </label>
+                <Button type="submit" variant="secondary" loading={busyKey === "tambah-materi"}>Buat modul</Button>
               </form>
             </Card>
           </section>
-
-          {/* Tautan Tes dan Angket */}
-          <section className="space-y-3">
-            <h2 className="font-judul text-xl font-bold text-teks">
-              Tautan Tes dan Angket (Google Form)
-            </h2>
-            <p className="text-sm text-teks-redup">
-              Nonaktifkan centang untuk menyembunyikan tombol dari halaman
-              peserta (misalnya Posttest sebelum praktik selesai).
-            </p>
-
-            <div className="space-y-3">
-              {tesList.map((tes) => (
-                <Card key={tes.id} padding="md" className="space-y-3">
-                  <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
-                    <div className="sm:w-52 shrink-0">
-                      <p className="font-bold text-teks">
-                        {LABEL_TES[tes.jenis]}
-                      </p>
-                      <label className="mt-1 inline-flex items-center gap-2 text-xs text-teks-redup cursor-pointer">
-                        <input
-                          type="checkbox"
-                          checked={tes.aktif}
-                          onChange={(e) =>
-                            setTesList((prev) =>
-                              prev.map((t) =>
-                                t.id === tes.id
-                                  ? { ...t, aktif: e.target.checked }
-                                  : t
-                              )
-                            )
-                          }
-                          className="h-4 w-4 accent-utama"
-                        />
-                        <span>Aktif</span>
-                      </label>
-                    </div>
-
-                    <input
-                      type="url"
-                      value={tes.url}
-                      onChange={(e) =>
-                        setTesList((prev) =>
-                          prev.map((t) =>
-                            t.id === tes.id ? { ...t, url: e.target.value } : t
-                          )
-                        )
-                      }
-                      placeholder="https://docs.google.com/forms/..."
-                      className="min-h-[44px] flex-1 rounded-[10px] border border-garis bg-latar px-3 text-sm"
-                    />
-
-                    <Button
-                      type="button"
-                      variant="primary"
-                      size="sm"
-                      loading={busyKey === `tes-${tes.jenis}`}
-                      leftIcon={<Save className="h-4 w-4" />}
-                      onClick={() => handleSimpanTes(tes)}
-                    >
-                      Simpan
-                    </Button>
-                  </div>
-                </Card>
-              ))}
-            </div>
+          <section aria-labelledby="daftar-tes" className="space-y-3">
+            <h2 id="daftar-tes" className="font-judul text-xl font-bold">Tes dan angket</h2>
+            {tesList.length === 0 && <p className="text-sm text-teks-redup">Instrumen bawaan belum terpasang.</p>}
+            {tesList.map((item) => (
+              <Card key={item.id} padding="md" className="flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <h3 className="font-semibold">{LABEL_TES[item.jenis]}</h3>
+                  <p className="text-sm text-teks-redup">{item.aktif ? "Tersedia untuk angkatan berikutnya" : "Dinonaktifkan"}</p>
+                </div>
+                <Link href={"/instruktur/konten/editor/tes/" + item.id}
+                  className="inline-flex min-h-[44px] items-center rounded-lg border border-garis px-4 text-sm font-semibold text-utama-gelap">
+                  Sunting instrumen
+                </Link>
+              </Card>
+            ))}
           </section>
         </div>
       )}

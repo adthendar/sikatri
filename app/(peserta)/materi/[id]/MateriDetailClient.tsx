@@ -1,10 +1,11 @@
 "use client";
 
+import { usePesertaId } from "@/components/ui/CakupanPeserta";
+
 import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import {
   ChevronLeft,
-  ExternalLink,
   Clock,
   CheckCircle2,
   ScanFace,
@@ -15,24 +16,30 @@ import {
   ChevronDown,
   ArrowRight,
 } from "lucide-react";
-import { Button } from "@/components/ui/Button";
+import { Button, ButtonLink } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
 import { useToast } from "@/components/ui/Toast";
+import { TahapBelajar } from "../TahapBelajar";
+import { LatihanKorektor } from "./LatihanKorektor";
 import { BeautyFilterPreview } from "@/components/ar/BeautyFilterPreview";
 import {
   kirimAtauAntreProgres,
   tandaiMateriLokal,
 } from "@/lib/progres-lokal";
 import type { MateriItem } from "../MateriClient";
-import { BeforeAfterStudioCard } from "../BeforeAfterStudioCard";
+import { BeforeAfterStudioCard, ContohGambarMateri } from "../BeforeAfterStudioCard";
 import { getMateriStudioVisual } from "../materiVisuals";
 
-export function MateriDetailClient({ materi }: { materi: MateriItem }) {
+export function MateriDetailClient({ materi, pratinjau = false }: { materi: MateriItem; pratinjau?: boolean }) {
+  const pesertaId = usePesertaId();
   const { showToast } = useToast();
   const konten = materi.kontenJson;
   const bagianList = konten?.bagian ?? [];
+  const latihanKorektor = bagianList.some((bagian) => bagian.sikatriSlug === "korektor-hijau")
+    && bagianList.some((bagian) => bagian.sikatriSlug === "korektor-oranye");
   const kuisList = konten?.kuisCepat ?? [];
   const studioVisual = getMateriStudioVisual(materi.urutan);
+  const IsiModul = pratinjau ? "div" : "main";
 
   const [jawabanKuis, setJawabanKuis] = useState<Record<number, number>>({});
   const [sudahSubmit, setSudahSubmit] = useState(false);
@@ -40,11 +47,12 @@ export function MateriDetailClient({ materi }: { materi: MateriItem }) {
   const [menyimpan, setMenyimpan] = useState(false);
 
   useEffect(() => {
-    tandaiMateriLokal(materi.id);
-    kirimAtauAntreProgres("/api/progres/materi", { materiId: materi.id }).catch(
+    if (pratinjau || !konten) return;
+    tandaiMateriLokal(pesertaId, materi.id);
+    kirimAtauAntreProgres(pesertaId, "/api/progres/materi", { materiId: materi.id }).catch(
       () => {}
     );
-  }, [materi.id]);
+  }, [konten, materi.id, pesertaId, pratinjau]);
 
   const semuaTerjawab =
     kuisList.length > 0 &&
@@ -67,36 +75,60 @@ export function MateriDetailClient({ materi }: { materi: MateriItem }) {
 
     setMenyimpan(true);
     try {
-      await kirimAtauAntreProgres("/api/progres/materi", {
-        materiId: materi.id,
-        skorKuis: skor,
-        selesai: true,
-      });
+      if (!pratinjau) {
+        await kirimAtauAntreProgres(pesertaId, "/api/progres/materi", {
+          materiId: materi.id,
+          skorKuis: skor,
+          selesai: true,
+        });
+      }
       setSkorKuis(skor);
       setSudahSubmit(true);
       showToast(`Uji pemahaman selesai. Skor kamu ${skor}/100`, "success");
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : "Progres modul belum tersimpan.", "error");
     } finally {
       setMenyimpan(false);
     }
   };
 
   const handleTandaiSelesai = async () => {
+    if (pratinjau) return;
     setMenyimpan(true);
     try {
-      await kirimAtauAntreProgres("/api/progres/materi", {
+      await kirimAtauAntreProgres(pesertaId, "/api/progres/materi", {
         materiId: materi.id,
         selesai: true,
       });
       showToast("Modul ditandai selesai dipelajari", "success");
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : "Progres modul belum tersimpan.", "error");
     } finally {
       setMenyimpan(false);
     }
   };
 
+  if (!konten) {
+    return (
+      <IsiModul className="mx-auto w-full max-w-4xl flex-1 space-y-4 px-4 py-6">
+        <Card padding="lg" className="space-y-3">
+          <h1 className="font-judul text-2xl font-bold text-teks">{materi.judul}</h1>
+          <p className="text-sm text-teks-redup">Isi modul sedang disiapkan.</p>
+          {!pratinjau && (
+            <Link href="/materi" className="inline-flex min-h-[44px] items-center gap-1 text-sm font-semibold text-utama">
+              <ChevronLeft className="h-5 w-5" aria-hidden="true" />
+              Kembali ke daftar modul
+            </Link>
+          )}
+        </Card>
+      </IsiModul>
+    );
+  }
+
   return (
     <div className="min-h-dvh bg-latar flex flex-col">
       {/* Header Reader */}
-      <header className="sticky top-0 z-30 border-b border-garis bg-permukaan">
+      {!pratinjau && <header className="sticky top-0 z-30 border-b border-garis bg-permukaan">
         <div className="mx-auto flex h-14 max-w-4xl items-center justify-between gap-2 px-4">
           <Link
             href="/materi"
@@ -119,27 +151,16 @@ export function MateriDetailClient({ materi }: { materi: MateriItem }) {
           <div className="flex items-center gap-2">
             <Link
               href="/ar"
-              className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg bg-utama px-3 text-xs font-semibold text-white hover:bg-utama-gelap transition-colors"
+              className="inline-flex min-h-[44px] items-center gap-1.5 rounded-lg bg-utama px-3 text-xs font-semibold text-white hover:bg-utama-gelap transition-colors"
             >
               <ScanFace className="h-4 w-4" aria-hidden="true" />
               <span>Buka AR</span>
             </Link>
-            {materi.geniallyUrl && !materi.geniallyUrl.includes("TODO") && (
-              <a
-                href={materi.geniallyUrl}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="inline-flex min-h-[40px] items-center gap-1 rounded-lg border border-garis bg-permukaan px-3 text-xs font-semibold text-teks-redup hover:border-utama hover:text-utama"
-              >
-                <span className="hidden sm:inline">Buka di browser</span>
-                <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
-              </a>
-            )}
           </div>
         </div>
-      </header>
+      </header>}
 
-      <main className="mx-auto w-full max-w-4xl flex-1 px-4 py-6 sm:py-8 space-y-6">
+      <IsiModul className="mx-auto w-full max-w-4xl flex-1 px-4 py-6 sm:py-8 space-y-6">
         {/* Kartu Judul & Tujuan Pembelajaran */}
         <Card padding="lg" className="space-y-4">
           <div className="flex flex-wrap items-center gap-2">
@@ -183,72 +204,77 @@ export function MateriDetailClient({ materi }: { materi: MateriItem }) {
           )}
         </Card>
 
-        {/* Visual Referensi Studio: Sebelum vs Sesudah */}
-        <section
-          aria-label="Referensi visual sebelum dan sesudah"
-          className="space-y-2.5"
-        >
-          <div className="flex flex-wrap items-baseline justify-between gap-2 px-1">
-            <h2 className="font-judul text-lg sm:text-xl font-bold text-teks">
-              Referensi Visual Studio: Sebelum vs Sesudah
-            </h2>
-            <span className="text-xs font-semibold text-teks-redup">
-              Model Kuning Langsat · Pencahayaan Netral
-            </span>
-          </div>
-          <BeforeAfterStudioCard visual={studioVisual} />
-        </section>
+        {latihanKorektor && <LatihanKorektor materiId={materi.id} />}
+        {konten && <TahapBelajar urutan={materi.urutan} materiId={materi.id} />}
 
-        {/* Embedded Live Beauty Filter (Beauty Preview Hasil Jadi per Bab) */}
-        <section
-          aria-label="Coba Filter Hasil Jadi (Beauty Preview)"
-          className="rounded-xl border border-utama/35 bg-permukaan p-5 sm:p-6 space-y-4"
-        >
-          <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between border-b border-garis pb-4">
-            <div className="space-y-1">
-              <p className="text-xs font-semibold text-utama">
-                Beauty Preview · Hasil Jadi Bab {materi.urutan}
-              </p>
-              <h2 className="font-judul text-xl sm:text-2xl font-bold text-teks">
-                Coba Filter Hasil Jadi (Beauty Preview)
-              </h2>
-              <p className="text-sm text-teks-redup leading-relaxed max-w-2xl">
-                {studioVisual.beautyDescription}
-              </p>
-            </div>
-
-            <Link
-              href="/ar"
-              className="shrink-0 inline-flex min-h-[44px] items-center justify-center gap-2 rounded-lg border border-utama/40 bg-latar px-3.5 text-xs font-bold text-utama hover:bg-utama hover:text-white transition-colors"
+        {studioVisual && (
+          <>
+            <section
+              aria-label="Referensi visual sebelum dan sesudah"
+              className="space-y-2.5"
             >
-              <ScanFace className="h-4 w-4" aria-hidden="true" />
-              <span>Latihan 8 Tahap di AR Studio</span>
-              <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
-            </Link>
-          </div>
+              <div className="flex flex-wrap items-baseline justify-between gap-2 px-1">
+                <h2 className="font-judul text-lg sm:text-xl font-bold text-teks">
+                  Referensi Visual Studio: Sebelum vs Sesudah
+                </h2>
+                <span className="text-xs font-semibold text-teks-redup">
+                  Model Kuning Langsat · Pencahayaan Netral
+                </span>
+              </div>
+              <BeforeAfterStudioCard visual={studioVisual} />
+            </section>
 
-          <BeautyFilterPreview
-            preset={studioVisual.preset}
-            judulBab={materi.judul}
-          />
-
-          <div className="flex flex-col gap-2 rounded-lg border border-garis bg-latar/70 px-4 py-3 text-xs text-teks-redup sm:flex-row sm:items-center sm:justify-between">
-            <p className="leading-relaxed">
-              <strong className="text-teks">Catatan Mode:</strong> Pratinjau di
-              atas menampilkan hasil jadi sesuai topik Modul {materi.urutan}.
-              Untuk berlatih langkah demi langkah (Tahap 0 sampai 7) dengan
-              garis panduan zona dan tap manual, buka{" "}
-              <strong className="text-teks">AR Studio</strong>.
-            </p>
-            <Link
-              href="/ar"
-              className="shrink-0 inline-flex items-center gap-1 font-bold text-utama hover:underline"
+            <section
+              aria-label="Coba Filter Hasil Jadi (Beauty Preview)"
+              className="rounded-xl border border-utama/35 bg-permukaan p-5 sm:p-6 space-y-4"
             >
-              <span>Buka AR Studio</span>
-              <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
-            </Link>
-          </div>
-        </section>
+              <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between border-b border-garis pb-4">
+                <div className="space-y-1">
+                  <p className="text-xs font-semibold text-utama">
+                    Beauty Preview · Hasil Jadi Bab {materi.urutan}
+                  </p>
+                  <h2 className="font-judul text-xl sm:text-2xl font-bold text-teks">
+                    Coba Filter Hasil Jadi (Beauty Preview)
+                  </h2>
+                  <p className="text-sm text-teks-redup leading-relaxed max-w-2xl">
+                    {studioVisual.beautyDescription}
+                  </p>
+                </div>
+
+                <Link
+                  href="/ar"
+                  className="shrink-0 inline-flex min-h-[44px] items-center justify-center gap-2 rounded-lg border border-utama/40 bg-latar px-3.5 text-xs font-bold text-utama hover:bg-utama hover:text-white transition-colors"
+                >
+                  <ScanFace className="h-4 w-4" aria-hidden="true" />
+                  <span>Latihan 8 Tahap di AR Studio</span>
+                  <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
+                </Link>
+              </div>
+
+              <BeautyFilterPreview
+                preset={studioVisual.preset}
+                judulBab={materi.judul}
+              />
+
+              <div className="flex flex-col gap-2 rounded-lg border border-garis bg-latar/70 px-4 py-3 text-xs text-teks-redup sm:flex-row sm:items-center sm:justify-between">
+                <p className="leading-relaxed">
+                  <strong className="text-teks">Catatan Mode:</strong> Pratinjau di
+                  atas menampilkan hasil jadi sesuai topik Modul {materi.urutan}.
+                  Untuk berlatih langkah demi langkah (Tahap 0 sampai 7) dengan
+                  garis panduan zona dan tap manual, buka{" "}
+                  <strong className="text-teks">AR Studio</strong>.
+                </p>
+                <Link
+                  href="/ar"
+                  className="shrink-0 inline-flex min-h-11 items-center gap-1 rounded-md px-2 font-bold text-utama hover:underline"
+                >
+                  <span>Buka AR Studio</span>
+                  <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
+                </Link>
+              </div>
+            </section>
+          </>
+        )}
 
         {/* Bagian Materi Interaktif (Native <details> Accordions) */}
         {bagianList.length > 0 ? (
@@ -285,6 +311,7 @@ export function MateriDetailClient({ materi }: { materi: MateriItem }) {
                   <p className="text-sm sm:text-base leading-relaxed text-teks whitespace-pre-line">
                     {bagian.uraian}
                   </p>
+                  {bagian.contohGambar && <ContohGambarMateri {...bagian.contohGambar} />}
 
                   {bagian.poinPenting && bagian.poinPenting.length > 0 && (
                     <div className="space-y-1.5">
@@ -352,27 +379,7 @@ export function MateriDetailClient({ materi }: { materi: MateriItem }) {
               </details>
             ))}
           </section>
-        ) : (
-          <Card padding="lg" className="text-center space-y-3">
-            <p className="text-sm text-teks-redup">
-              Materi ini menggunakan tautan eksternal. Buka melalui tombol di
-              bawah untuk mempelajari isinya.
-            </p>
-            <a
-              href={materi.geniallyUrl}
-              target="_blank"
-              rel="noopener noreferrer"
-            >
-              <Button
-                type="button"
-                variant="primary"
-                rightIcon={<ExternalLink className="h-4 w-4" />}
-              >
-                Buka di browser
-              </Button>
-            </a>
-          </Card>
-        )}
+        ) : null}
 
         {/* Uji Pemahaman Modul (In-App Verification Check) */}
         {kuisList.length > 0 ? (
@@ -480,11 +487,9 @@ export function MateriDetailClient({ materi }: { materi: MateriItem }) {
                     : "Periksa Jawaban dan Selesaikan Modul"}
                 </Button>
 
-                <Link href="/materi">
-                  <Button type="button" variant="ghost" size="sm">
-                    Kembali ke Daftar Modul
-                  </Button>
-                </Link>
+                <ButtonLink href="/materi" variant="ghost" size="sm">
+                  Kembali ke Daftar Modul
+                </ButtonLink>
               </div>
             </form>
           </Card>
@@ -500,7 +505,7 @@ export function MateriDetailClient({ materi }: { materi: MateriItem }) {
             </Button>
           </div>
         )}
-      </main>
+      </IsiModul>
     </div>
   );
 }

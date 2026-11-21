@@ -1,8 +1,11 @@
 import { NextResponse } from "next/server";
 import { JenisTes } from "@prisma/client";
+import { bacaKontenMateri } from "@/lib/konten-materi";
 import { prisma } from "@/lib/prisma";
+import { angkatanPenelitianInstruktur, pesertaPenelitianInstruktur } from "@/lib/akses-instruktur";
 import { getInstrukturSession } from "@/lib/supabase-server";
 import type { SoalPilihanGanda } from "@/lib/konten-types";
+import { BATAS_TEORI, statusJadwalAngkatan, tentukanStatusTeori } from "@/lib/diagnostik-sikatri";
 
 const KOMPETENSI_STANDAR = [
   "Analisis Kulit & Primer",
@@ -39,6 +42,7 @@ export interface KompetensiDiagnostikItem {
   pretestAkurasi: number | null;
   posttestAkurasi: number | null;
   deltaGain: number | null;
+  jumlahPasangan: number;
   jumlahSiswaSalah: number;
   totalSiswaDinilai: number;
   topikLemah: boolean;
@@ -73,11 +77,13 @@ export interface SiswaDiagnostikItem {
   namaPanggilan: string | null;
   nilaiPretest: number | null;
   nilaiPosttest: number | null;
+  nilaiPraktik: number | null;
   gain: number | null;
   rataKuisMateri: number | null;
   materiSelesai: number;
   totalMateri: number;
   jumlahSesiAR: number;
+  jumlahSesiARSelesai: number;
   totalDetikAR: number;
   langkahSelesai: number;
   totalLangkah: number;
@@ -90,6 +96,14 @@ export interface SiswaDiagnostikItem {
     { pretest: number | null; posttest: number | null }
   >;
   rincianSalah: RincianSalahSiswa[];
+  tesTanpaVersi: Array<"PRETEST" | "POSTTEST">;
+  versiTes: Array<{
+    jenis: "PRETEST" | "POSTTEST";
+    id: string;
+    judul: string;
+    dibuatAt: string;
+    jumlahButir: number;
+  }>;
 }
 
 function parseSoalPilihanGanda(raw: unknown): SoalPilihanGanda[] {
@@ -197,16 +211,20 @@ export async function GET(request: Request) {
     const url = new URL(request.url);
     const angkatanIdFilter = url.searchParams.get("angkatanId")?.trim() || null;
 
-    const [angkatanList, pesertaList, totalMateri, totalLangkah, tautanTesList] =
+    const [angkatanList, pesertaList, daftarMateri, totalLangkah] =
       await Promise.all([
         prisma.angkatan.findMany({
+          where: angkatanPenelitianInstruktur(session.instruktur.id),
           orderBy: { createdAt: "desc" },
           include: {
-            _count: { select: { peserta: true } },
+            _count: { select: { peserta: { where: pesertaPenelitianInstruktur(session.instruktur.id) } } },
           },
         }),
         prisma.peserta.findMany({
-          where: angkatanIdFilter ? { angkatanId: angkatanIdFilter } : undefined,
+          where: {
+            ...pesertaPenelitianInstruktur(session.instruktur.id),
+            ...(angkatanIdFilter ? { angkatanId: angkatanIdFilter } : {}),
+          },
           orderBy: [{ kodePeserta: "asc" }],
           select: {
             id: true,
@@ -227,72 +245,65 @@ export async function GET(request: Request) {
             progresLangkah: {
               select: { langkahId: true },
             },
+            penilaianPraktik: {
+              take: 1, orderBy: { revisi: "desc" }, select: { nilai: true },
+            },
             statusTes: {
               select: {
                 jenis: true,
                 nilai: true,
                 selesaiAt: true,
                 jawabanJson: true,
+                instrumen: { select: { id: true, judul: true, dibuatAt: true, soalJson: true } },
               },
             },
             sesiAR: {
               select: {
                 id: true,
                 durasiDetik: true,
+                selesaiAt: true,
               },
             },
           },
         }),
-        prisma.materi.count({ where: { aktif: true } }),
+        prisma.materi.findMany({ where: { aktif: true }, select: { id: true, kontenJson: true } }),
         prisma.langkahPraktik.count(),
-        prisma.tautanTes.findMany({
-          where: {
-            jenis: {
-              in: [
-                JenisTes.PRETEST,
-                JenisTes.POSTTEST,
-                JenisTes.ANGKET_LITERASI_DIGITAL,
-                JenisTes.ANGKET_EFIKASI_DIRI,
-              ],
-            },
-          },
-          select: {
-            jenis: true,
-            judul: true,
-            soalJson: true,
-          },
-        }),
       ]);
+    const materiTersedia = new Set(
+      daftarMateri.filter(({ kontenJson }) => bacaKontenMateri(kontenJson)).map(({ id }) => id)
+    );
+    const totalMateri = materiTersedia.size;
 
-    const pretestDoc = tautanTesList.find((t) => t.jenis === JenisTes.PRETEST);
-    const posttestDoc = tautanTesList.find((t) => t.jenis === JenisTes.POSTTEST);
-    const soalPretest = parseSoalPilihanGanda(pretestDoc?.soalJson);
-    const soalPosttest = parseSoalPilihanGanda(posttestDoc?.soalJson);
 
-    const daftarKompetensi: string[] = [...KOMPETENSI_STANDAR];
-    for (const s of [...soalPretest, ...soalPosttest]) {
-      if (s.kompetensi && !daftarKompetensi.includes(s.kompetensi)) {
-        daftarKompetensi.push(s.kompetensi);
+    const daftarKompetensi = new Set<string>(KOMPETENSI_STANDAR);
+    const preMissMap = new Map<string, SoalMissStat>();
+    const postMissMap = new Map<string, SoalMissStat>();
+
+    for (const { statusTes } of pesertaList) {
+      for (const status of statusTes) {
+        for (const soal of parseSoalPilihanGanda(status.instrumen?.soalJson)) {
+          if (soal.kompetensi) daftarKompetensi.add(soal.kompetensi);
+        }
       }
     }
 
-    const preMissMap = new Map<string, SoalMissStat>();
-    const postMissMap = new Map<string, SoalMissStat>();
-    for (const s of soalPretest) {
-      preMissMap.set(s.id, {
-        tes: "PRETEST",
-        soal: s,
-        jumlahSalah: 0,
-        jumlahPenjawab: 0,
-      });
-    }
-    for (const s of soalPosttest) {
-      postMissMap.set(s.id, {
-        tes: "POSTTEST",
-        soal: s,
-        jumlahSalah: 0,
-        jumlahPenjawab: 0,
-      });
+    function hitungButir(
+      tes: "PRETEST" | "POSTTEST",
+      instrumenId: string | undefined,
+      soalList: SoalPilihanGanda[],
+      jawaban: ReturnType<typeof parseJawabanRecord>
+    ) {
+      if (!instrumenId || !jawaban) return;
+      const statMap = tes === "PRETEST" ? preMissMap : postMissMap;
+      for (const soal of soalList) {
+        const pilih = jawaban[soal.id];
+        if (typeof pilih !== "number") continue;
+        const key = JSON.stringify([instrumenId, soal.id]);
+        const stat = statMap.get(key) ?? { tes, soal, jumlahSalah: 0, jumlahPenjawab: 0 };
+        stat.jumlahPenjawab += 1;
+        if (pilih !== soal.kunciIndex) stat.jumlahSalah += 1;
+        statMap.set(key, stat);
+      }
     }
 
     const siswaDiagnostik: SiswaDiagnostikItem[] = [];
@@ -310,31 +321,16 @@ export async function GET(request: Request) {
       const jawabanPre = parseJawabanRecord(statusPre?.jawabanJson);
       const jawabanPost = parseJawabanRecord(statusPost?.jawabanJson);
 
-      if (jawabanPre) {
-        for (const s of soalPretest) {
-          const pilih = jawabanPre[s.id];
-          if (typeof pilih === "number") {
-            const stat = preMissMap.get(s.id);
-            if (stat) {
-              stat.jumlahPenjawab += 1;
-              if (pilih !== s.kunciIndex) stat.jumlahSalah += 1;
-            }
-          }
-        }
-      }
+      const soalPretest = parseSoalPilihanGanda(statusPre?.instrumen?.soalJson);
+      const soalPosttest = parseSoalPilihanGanda(statusPost?.instrumen?.soalJson);
+      hitungButir("PRETEST", statusPre?.instrumen?.id, soalPretest, jawabanPre);
+      hitungButir("POSTTEST", statusPost?.instrumen?.id, soalPosttest, jawabanPost);
 
-      if (jawabanPost) {
-        for (const s of soalPosttest) {
-          const pilih = jawabanPost[s.id];
-          if (typeof pilih === "number") {
-            const stat = postMissMap.get(s.id);
-            if (stat) {
-              stat.jumlahPenjawab += 1;
-              if (pilih !== s.kunciIndex) stat.jumlahSalah += 1;
-            }
-          }
-        }
-      }
+      const tesTanpaVersi: SiswaDiagnostikItem["tesTanpaVersi"] = [];
+      const preTercatat = Boolean(statusPre?.selesaiAt || statusPre?.nilai != null);
+      const postTercatat = Boolean(statusPost?.selesaiAt || statusPost?.nilai != null);
+      if (preTercatat && !statusPre?.instrumen) tesTanpaVersi.push("PRETEST");
+      if (postTercatat && !statusPost?.instrumen) tesTanpaVersi.push("POSTTEST");
 
       const skorPerKompetensi: Record<
         string,
@@ -355,17 +351,17 @@ export async function GET(request: Request) {
         };
 
         const acuan = postEval.akurasi ?? preEval.akurasi;
-        if (acuan !== null && acuan < 75) {
+        if (acuan !== null && acuan < BATAS_TEORI) {
           kelemahanKompetensi.push(comp);
         }
       }
 
       const nilaiPretest =
-        statusPre?.nilai !== null && statusPre?.nilai !== undefined
+        statusPre?.nilai != null
           ? Math.round(statusPre.nilai)
           : null;
       const nilaiPosttest =
-        statusPost?.nilai !== null && statusPost?.nilai !== undefined
+        statusPost?.nilai != null
           ? Math.round(statusPost.nilai)
           : null;
       const gain =
@@ -373,17 +369,7 @@ export async function GET(request: Request) {
           ? nilaiPosttest - nilaiPretest
           : null;
 
-      let statusTuntas: SiswaDiagnostikItem["statusTuntas"] = "BELUM_SELESAI";
-      if (nilaiPosttest !== null) {
-        if (
-          nilaiPosttest < 75 ||
-          (nilaiPosttest < 80 && kelemahanKompetensi.length > 0)
-        ) {
-          statusTuntas = "PERLU_PENGUATAN";
-        } else {
-          statusTuntas = "TUNTAS";
-        }
-      }
+      const statusTuntas = tentukanStatusTeori(nilaiPosttest, kelemahanKompetensi.length > 0);
 
       const kuisSkorValid = peserta.progresMateri
         .map((pm) => pm.skorKuis)
@@ -416,30 +402,43 @@ export async function GET(request: Request) {
         namaPanggilan: peserta.namaPanggilan,
         nilaiPretest,
         nilaiPosttest,
+        nilaiPraktik: peserta.penilaianPraktik[0]?.nilai ?? null,
         gain,
         rataKuisMateri,
-        materiSelesai: peserta.progresMateri.filter((pm) => pm.selesai).length,
+        materiSelesai: peserta.progresMateri.filter((pm) => pm.selesai && materiTersedia.has(pm.materiId)).length,
         totalMateri,
         jumlahSesiAR: peserta.sesiAR.length,
+        jumlahSesiARSelesai: peserta.sesiAR.filter(({ selesaiAt }) => selesaiAt !== null).length,
         totalDetikAR,
         langkahSelesai: peserta.progresLangkah.length,
         totalLangkah,
         skorLiterasiDigital:
-          statusLD?.nilai !== null && statusLD?.nilai !== undefined
+          statusLD?.nilai != null
             ? Math.round(statusLD.nilai)
             : null,
         skorEfikasiDiri:
-          statusED?.nilai !== null && statusED?.nilai !== undefined
+          statusED?.nilai != null
             ? Math.round(statusED.nilai)
             : null,
         statusTuntas,
         kelemahanKompetensi,
         skorPerKompetensi,
         rincianSalah,
+        tesTanpaVersi,
+        versiTes: ([
+          { jenis: "PRETEST", instrumen: preTercatat ? statusPre?.instrumen : null, jumlahButir: soalPretest.length },
+          { jenis: "POSTTEST", instrumen: postTercatat ? statusPost?.instrumen : null, jumlahButir: soalPosttest.length },
+        ] as const).flatMap(({ jenis, instrumen, jumlahButir }) => instrumen ? [{
+          jenis,
+          id: instrumen.id,
+          judul: instrumen.judul,
+          dibuatAt: instrumen.dibuatAt.toISOString(),
+          jumlahButir,
+        }] : []),
       });
     }
 
-    const kompetensiDiagnostik: KompetensiDiagnostikItem[] = daftarKompetensi.map(
+    const kompetensiDiagnostik: KompetensiDiagnostikItem[] = [...daftarKompetensi].map(
       (comp) => {
         const preItems = Array.from(preMissMap.values()).filter(
           (m) => m.soal.kompetensi === comp
@@ -465,26 +464,20 @@ export async function GET(request: Request) {
             ? Math.round(((postPenjawab - postSalah) / postPenjawab) * 100)
             : null;
 
-        const deltaGain =
-          pretestAkurasi !== null && posttestAkurasi !== null
-            ? posttestAkurasi - pretestAkurasi
-            : null;
+        const perubahanBerpasangan = siswaDiagnostik.flatMap(({ skorPerKompetensi }) => {
+          const skor = skorPerKompetensi[comp];
+          return skor?.pretest != null && skor.posttest != null ? [skor.posttest - skor.pretest] : [];
+        });
+        const deltaGain = hitungRataNullable(perubahanBerpasangan);
 
-        const siswaDinilai = siswaDiagnostik.filter((s) =>
-          postPenjawab > 0
-            ? s.skorPerKompetensi[comp]?.posttest !== null
-            : s.skorPerKompetensi[comp]?.pretest !== null
-        );
-        const jumlahSiswaSalah = siswaDinilai.filter((s) => {
-          const skor =
-            postPenjawab > 0
-              ? s.skorPerKompetensi[comp]?.posttest
-              : s.skorPerKompetensi[comp]?.pretest;
-          return skor !== null && skor < 100;
-        }).length;
+        const tesAcuan = postPenjawab > 0 ? "posttest" : "pretest";
+        const skorDinilai = siswaDiagnostik
+          .map(({ skorPerKompetensi }) => skorPerKompetensi[comp]?.[tesAcuan])
+          .filter((skor): skor is number => skor != null);
+        const jumlahSiswaSalah = skorDinilai.filter((skor) => skor < 100).length;
 
         const topikLemah =
-          posttestAkurasi !== null ? posttestAkurasi < 75 : false;
+          posttestAkurasi !== null ? posttestAkurasi < BATAS_TEORI : false;
 
         const kandidatSoalSalah = [...postItems, ...preItems]
           .filter((i) => i.jumlahPenjawab > 0 && i.jumlahSalah > 0)
@@ -503,8 +496,9 @@ export async function GET(request: Request) {
           pretestAkurasi,
           posttestAkurasi,
           deltaGain,
+          jumlahPasangan: perubahanBerpasangan.length,
           jumlahSiswaSalah,
-          totalSiswaDinilai: siswaDinilai.length,
+          totalSiswaDinilai: skorDinilai.length,
           topikLemah,
           soalPalingSeringSalah: topSalah
             ? {
@@ -568,6 +562,7 @@ export async function GET(request: Request) {
         kodeUnit: a.kodeUnit,
         judulUnit: a.judulUnit,
         jumlahPeserta: a._count.peserta,
+        statusJadwal: statusJadwalAngkatan(a.tanggalMulai, a.tanggalSelesai),
       })),
       kompetensiDiagnostik,
       siswaDiagnostik,

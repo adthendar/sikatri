@@ -1,6 +1,12 @@
 "use client";
 
 import React, { useEffect, useMemo, useState } from "react";
+import { useRouter } from "next/navigation";
+import {
+  BATAS_TEORI, BATAS_TEORI_DENGAN_KELEMAHAN, LABEL_JADWAL_ANGKATAN, perluDinilaiPraktik,
+} from "@/lib/diagnostik-sikatri";
+import { RubrikPraktik } from "./RubrikPraktik";
+import { KoreksiNilai } from "./KoreksiNilai";
 import {
   Download,
   FileBarChart2,
@@ -26,6 +32,7 @@ export interface RekapRow {
   kode_peserta: string;
   nama_peserta?: string | null;
   angkatan: string;
+  angkatan_id: string;
   materi_dibuka: number;
   total_materi: number;
   total_buka_materi: number;
@@ -40,6 +47,7 @@ export interface RekapRow {
   last_login_at: string | null;
   nilai_pretest?: number | null;
   nilai_posttest?: number | null;
+  nilai_praktik?: number | null;
   skor_literasi_digital?: number | null;
   skor_efikasi_diri?: number | null;
   rata_kuis_materi?: number | null;
@@ -50,6 +58,7 @@ interface AngkatanInfo {
   nama: string;
   kejuruan: string;
   lokasi: string;
+  statusJadwal: keyof typeof LABEL_JADWAL_ANGKATAN;
 }
 
 interface AnalitikApiResponse {
@@ -76,9 +85,10 @@ interface AnalitikApiResponse {
 interface RingkasanClientProps {
   angkatanList: AngkatanInfo[];
   rekap: RekapRow[];
+  angkatanAwal?: string;
 }
 
-type FilterStatus = "SEMUA" | "PERLU_PENGUATAN" | "TUNTAS" | "BELUM_SELESAI";
+type FilterStatus = "SEMUA" | "PERLU_PENGUATAN" | "TUNTAS" | "BELUM_SELESAI" | "MENUNGGU_PRAKTIK";
 
 const KOMPETENSI_ORDER = [
   "Analisis Kulit & Primer",
@@ -112,13 +122,16 @@ function formatTanggalSingkat(iso: string | null): string {
 function StatusKetuntasanBadge({
   status,
 }: {
-  status: SiswaDiagnostikItem["statusTuntas"];
+  status: SiswaDiagnostikItem["statusTuntas"] | null;
 }) {
+  if (status === null) {
+    return <span className="text-xs text-teks-redup">Diagnosis belum tersedia</span>;
+  }
   if (status === "TUNTAS") {
     return (
       <span className="inline-flex items-center gap-1 rounded-md bg-sukses-muda px-2 py-0.5 text-xs font-bold text-sukses">
         <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />
-        Tuntas
+        Teori tuntas
       </span>
     );
   }
@@ -126,23 +139,27 @@ function StatusKetuntasanBadge({
     return (
       <span className="inline-flex items-center gap-1 rounded-md bg-peringatan-muda px-2 py-0.5 text-xs font-bold text-peringatan">
         <AlertTriangle className="h-3.5 w-3.5" aria-hidden="true" />
-        Perlu Penguatan
+        Teori perlu penguatan
       </span>
     );
   }
   return (
     <span className="inline-flex items-center gap-1 rounded-md bg-latar border border-garis px-2 py-0.5 text-xs font-semibold text-teks-redup">
       <Clock className="h-3.5 w-3.5" aria-hidden="true" />
-      Belum Selesai
+      Teori belum selesai
     </span>
   );
 }
 
-export function RingkasanClient({ angkatanList, rekap }: RingkasanClientProps) {
+export function RingkasanClient({ angkatanList, rekap, angkatanAwal }: RingkasanClientProps) {
+  const router = useRouter();
+  const [muatUlangAnalitik, setMuatUlangAnalitik] = useState(0);
   const [angkatanTerpilih, setAngkatanTerpilih] = useState<string>(
-    angkatanList[0]?.nama ?? "SEMUA"
+    angkatanAwal ?? "SEMUA"
   );
-  const [analitik, setAnalitik] = useState<AnalitikApiResponse | null>(null);
+  const [responsAnalitik, setResponsAnalitik] = useState<{
+    kelas: string | null; isi: AnalitikApiResponse;
+  } | null>(null);
   const [analitikLoading, setAnalitikLoading] = useState<boolean>(true);
   const [analitikError, setAnalitikError] = useState<string | null>(null);
 
@@ -154,10 +171,9 @@ export function RingkasanClient({ angkatanList, rekap }: RingkasanClientProps) {
     "SEMUA" | "POSTTEST" | "PRETEST"
   >("SEMUA");
 
-  const angkatanTerpilihId = useMemo(() => {
-    if (angkatanTerpilih === "SEMUA") return null;
-    return angkatanList.find((a) => a.nama === angkatanTerpilih)?.id ?? null;
-  }, [angkatanList, angkatanTerpilih]);
+  const angkatanTerpilihId = angkatanTerpilih === "SEMUA" ? null : angkatanTerpilih;
+
+  const analitik = responsAnalitik?.kelas === angkatanTerpilihId ? responsAnalitik.isi : null;
 
   useEffect(() => {
     let aktif = true;
@@ -174,7 +190,7 @@ export function RingkasanClient({ angkatanList, rekap }: RingkasanClientProps) {
         return (await res.json()) as AnalitikApiResponse;
       })
       .then((data) => {
-        if (aktif) setAnalitik(data);
+        if (aktif) setResponsAnalitik({ kelas: angkatanTerpilihId, isi: data });
       })
       .catch((err: unknown) => {
         if (aktif) {
@@ -192,11 +208,11 @@ export function RingkasanClient({ angkatanList, rekap }: RingkasanClientProps) {
     return () => {
       aktif = false;
     };
-  }, [angkatanTerpilihId]);
+  }, [angkatanTerpilihId, muatUlangAnalitik]);
 
   const barisRekap = useMemo(() => {
     if (angkatanTerpilih === "SEMUA") return rekap;
-    return rekap.filter((r) => r.angkatan === angkatanTerpilih);
+    return rekap.filter((r) => r.angkatan_id === angkatanTerpilih);
   }, [rekap, angkatanTerpilih]);
 
   const rekapByKode = useMemo(() => {
@@ -246,11 +262,7 @@ export function RingkasanClient({ angkatanList, rekap }: RingkasanClientProps) {
       : null;
   }, [analitik, barisRekap]);
 
-  const gainRata =
-    analitik?.ringkasanKelas.rataGain ??
-    (rataPretest !== null && rataPosttest !== null
-      ? rataPosttest - rataPretest
-      : null);
+  const gainRata = analitik?.ringkasanKelas.rataGain ?? null;
 
   const rataKuisMateri = useMemo(() => {
     const valid = barisRekap
@@ -263,7 +275,7 @@ export function RingkasanClient({ angkatanList, rekap }: RingkasanClientProps) {
 
   // Kompetensi terlemah untuk Top Diagnostic Banner
   const kompetensiTerlemah = useMemo(() => {
-    const list = analitik?.kompetensiDiagnostik ?? [];
+    const list = analitik?.kompetensiDiagnostik.filter(({ topikLemah }) => topikLemah) ?? [];
     if (list.length === 0) return null;
     if (analitik?.ringkasanKelas.kompetensiTerlemah) {
       const found = list.find(
@@ -281,7 +293,7 @@ export function RingkasanClient({ angkatanList, rekap }: RingkasanClientProps) {
   // Siswa perlu pendampingan (At-Risk / Remedial Alert)
   const siswaPerluPendampingan = useMemo(() => {
     return (analitik?.siswaDiagnostik ?? [])
-      .filter((s) => s.statusTuntas === "PERLU_PENGUATAN")
+      .filter((s) => s.statusTuntas === "PERLU_PENGUATAN" || perluDinilaiPraktik(s.langkahSelesai, s.totalLangkah, s.nilaiPraktik))
       .sort((a, b) => (a.nilaiPosttest ?? 100) - (b.nilaiPosttest ?? 100));
   }, [analitik]);
 
@@ -293,22 +305,21 @@ export function RingkasanClient({ angkatanList, rekap }: RingkasanClientProps) {
         const diag = diagnostikByKode.get(row.kode_peserta) ?? null;
         const nama =
           diag?.nama || row.nama_peserta || row.kode_peserta;
-        const statusTuntas: SiswaDiagnostikItem["statusTuntas"] =
-          diag?.statusTuntas ??
-          (typeof row.nilai_posttest === "number"
-            ? row.nilai_posttest >= 75
-              ? "TUNTAS"
-              : "PERLU_PENGUATAN"
-            : "BELUM_SELESAI");
+        const statusTuntas = diag?.statusTuntas ?? (row.nilai_posttest == null ? "BELUM_SELESAI" : null);
+        const menungguPraktik = perluDinilaiPraktik(row.langkah_selesai, row.total_langkah, row.nilai_praktik ?? null);
         return {
           row,
           diag,
           nama,
           statusTuntas,
+          menungguPraktik,
         };
       })
       .filter((item) => {
-        if (filterStatus !== "SEMUA" && item.statusTuntas !== filterStatus) {
+        const cocokStatus = filterStatus === "MENUNGGU_PRAKTIK"
+          ? item.menungguPraktik
+          : filterStatus === "SEMUA" || item.statusTuntas === filterStatus;
+        if (!cocokStatus) {
           return false;
         }
         if (q) {
@@ -334,8 +345,10 @@ export function RingkasanClient({ angkatanList, rekap }: RingkasanClientProps) {
     return semua.filter((r) => r.tes === filterTesRapor);
   }, [raporDiag, filterTesRapor]);
 
+  const jumlahAngkatanAktif = angkatanList.filter(({ statusJadwal }) => statusJadwal === "AKTIF").length;
+  const angkatanDipilih = angkatanList.find(({ id }) => id === angkatanTerpilih);
   const namaSubjudul =
-    angkatanTerpilih === "SEMUA" ? "Semua Angkatan" : angkatanTerpilih;
+    angkatanList.find(({ id }) => id === angkatanTerpilihId)?.nama ?? "Semua Angkatan";
 
   return (
     <div className="mx-auto max-w-6xl space-y-6 pb-8">
@@ -349,36 +362,36 @@ export function RingkasanClient({ angkatanList, rekap }: RingkasanClientProps) {
             Ringkasan Angkatan
           </h1>
           <p className="mt-1 text-sm text-teks-redup">
-            {namaSubjudul} · Diagnostik 5 Kompetensi Rias Wajah Sikatri
+            {namaSubjudul}{angkatanDipilih ? " - " + LABEL_JADWAL_ANGKATAN[angkatanDipilih.statusJadwal] : ""}
           </p>
+          <p className="mt-1 text-sm text-teks-redup">{jumlahAngkatanAktif} angkatan aktif berdasarkan jadwal</p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-3">
+        <div className="flex min-w-0 flex-wrap items-center gap-3">
           {angkatanList.length > 1 && (
             <select
               aria-label="Filter angkatan"
               value={angkatanTerpilih}
-              onChange={(e) => setAngkatanTerpilih(e.target.value)}
+              onChange={(e) => {
+                setAngkatanTerpilih(e.target.value);
+                setRaporKode(null);
+              }}
               className="min-h-[44px] rounded-[12px] border border-garis bg-permukaan px-3.5 text-sm font-medium text-teks focus:border-utama focus:outline-none"
             >
               <option value="SEMUA">Semua Angkatan</option>
               {angkatanList.map((a) => (
-                <option key={a.id} value={a.nama}>
-                  {a.nama}
+                <option key={a.id} value={a.id}>
+                  {a.nama} - {LABEL_JADWAL_ANGKATAN[a.statusJadwal]}
                 </option>
               ))}
             </select>
           )}
 
-          <a href="/instruktur/ekspor">
-            <Button
-              type="button"
-              variant="primary"
-              size="sm"
-              leftIcon={<Download className="h-4 w-4" />}
-            >
-              Unduh CSV
-            </Button>
+          <a
+            href={angkatanTerpilihId ? "/instruktur/ekspor?angkatanId=" + encodeURIComponent(angkatanTerpilihId) : "/instruktur/ekspor"}
+            className="inline-flex min-h-11 items-center gap-2 rounded-lg bg-utama px-4 py-2 text-sm font-semibold text-white hover:bg-utama-gelap"
+          >
+            <Download className="h-4 w-4" aria-hidden="true" /> Unduh CSV
           </a>
         </div>
       </div>
@@ -402,7 +415,7 @@ export function RingkasanClient({ angkatanList, rekap }: RingkasanClientProps) {
                 </span>
                 {kompetensiTerlemah.topikLemah && (
                   <span className="rounded-md bg-bahaya/10 px-2 py-0.5 text-[11px] font-bold text-bahaya">
-                    Di Bawah Batas Tuntas (75%)
+                    Di bawah {BATAS_TEORI}%
                   </span>
                 )}
               </div>
@@ -556,7 +569,7 @@ export function RingkasanClient({ angkatanList, rekap }: RingkasanClientProps) {
 
       {/* Grid Diagnostik: Peta 5 Kompetensi + Daftar Siswa Perlu Pendampingan */}
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-12 items-start">
-        {/* Peta Penguasaan 5 Kompetensi Kelas (Pretest vs Posttest Visual Comparison Bars) */}
+        {/* Peta Penguasaan Kompetensi Kelas (Pretest vs Posttest Visual Comparison Bars) */}
         <Card padding="lg" className="lg:col-span-7 space-y-5">
           <div className="flex flex-wrap items-start justify-between gap-3 border-b border-garis pb-3.5">
             <div>
@@ -564,7 +577,7 @@ export function RingkasanClient({ angkatanList, rekap }: RingkasanClientProps) {
                 Analisis Butir Evaluasi
               </p>
               <h2 className="font-judul text-xl font-bold text-teks">
-                Peta Penguasaan 5 Kompetensi Kelas
+                Peta Penguasaan Kompetensi Kelas
               </h2>
             </div>
 
@@ -587,7 +600,7 @@ export function RingkasanClient({ angkatanList, rekap }: RingkasanClientProps) {
           {analitikLoading && !analitik ? (
             <div className="space-y-2.5 py-2">
               <p className="text-xs text-teks-redup">
-                Memuat analisis 5 kompetensi kelas...
+                Memuat analisis kompetensi kelas...
               </p>
               {KOMPETENSI_ORDER.map((k) => (
                 <div
@@ -600,6 +613,9 @@ export function RingkasanClient({ angkatanList, rekap }: RingkasanClientProps) {
             <p className="text-sm text-bahaya">{analitikError}</p>
           ) : (
             <div className="space-y-4">
+              <p className="text-xs text-teks-redup">
+                Batang menunjukkan akurasi setiap tes. Perubahan dihitung dari siswa yang menjawab kedua tes untuk kompetensi yang sama.
+              </p>
               {(analitik?.kompetensiDiagnostik ?? []).map((item) => {
                 const preVal = item.pretestAkurasi ?? 0;
                 const postVal = item.posttestAkurasi ?? 0;
@@ -620,7 +636,11 @@ export function RingkasanClient({ angkatanList, rekap }: RingkasanClientProps) {
                         <span className="text-sm font-bold text-teks">
                           {item.kompetensi}
                         </span>
-                        {isLemah ? (
+                        {item.posttestAkurasi === null ? (
+                          <span className="rounded-md bg-latar px-2 py-0.5 text-[11px] font-semibold text-teks-redup">
+                            Belum dinilai
+                          </span>
+                        ) : isLemah ? (
                           <span className="rounded-md bg-peringatan-muda px-2 py-0.5 text-[11px] font-bold text-peringatan">
                             Perlu Penguatan
                           </span>
@@ -631,26 +651,22 @@ export function RingkasanClient({ angkatanList, rekap }: RingkasanClientProps) {
                         )}
                       </div>
 
-                      <div className="flex items-center gap-2 text-xs tabular-nums">
+                      <div className="flex flex-wrap items-center gap-2 text-xs tabular-nums">
                         {item.deltaGain !== null && (
-                          <span
-                            className={[
+                          <>
+                            <span className={[
                               "rounded-md px-2 py-0.5 font-bold",
-                              item.deltaGain >= 0
-                                ? "bg-sukses-muda text-sukses"
-                                : "bg-bahaya/10 text-bahaya",
-                            ].join(" ")}
-                          >
-                            {item.deltaGain >= 0
-                              ? `+${item.deltaGain}%`
-                              : `${item.deltaGain}%`}
-                          </span>
+                              item.deltaGain >= 0 ? "bg-sukses-muda text-sukses" : "bg-bahaya/10 text-bahaya",
+                            ].join(" ")}>
+                              {item.deltaGain >= 0 ? "+" : ""}{item.deltaGain} poin persentase
+                            </span>
+                            <span className="text-teks-redup">{item.jumlahPasangan} siswa dengan pasangan jawaban</span>
+                          </>
                         )}
                         <span className="text-teks-redup">
-                          <strong className="text-teks">
-                            {item.jumlahSiswaSalah}
-                          </strong>{" "}
-                          siswa butuh bantuan
+                          {item.totalSiswaDinilai > 0
+                            ? `${item.jumlahSiswaSalah} dari ${item.totalSiswaDinilai} siswa menjawab salah`
+                            : "Belum ada jawaban"}
                         </span>
                       </div>
                     </div>
@@ -736,12 +752,15 @@ export function RingkasanClient({ angkatanList, rekap }: RingkasanClientProps) {
                 />
               ))}
             </div>
+          ) : analitikError ? (
+            <p role="status" className="text-sm text-bahaya">Daftar tindak lanjut belum dapat dimuat.</p>
           ) : siswaPerluPendampingan.length === 0 ? (
             <div className="rounded-[14px] border border-sukses/25 bg-sukses-muda/40 p-4 text-sm text-sukses flex items-start gap-2.5">
               <CheckCircle2 className="h-5 w-5 shrink-0 mt-0.5" aria-hidden="true" />
               <p>
-                Seluruh peserta yang telah menyelesaikan Posttest sudah mencapai
-                batas ketuntasan kompetensi.
+                {analitik?.ringkasanKelas.pesertaSelesaiPosttest
+                  ? "Tidak ada penguatan teori atau penilaian praktik yang menunggu."
+                  : "Belum ada hasil posttest atau checklist praktik lengkap untuk ditindaklanjuti."}
               </p>
             </div>
           ) : (
@@ -777,6 +796,12 @@ export function RingkasanClient({ angkatanList, rekap }: RingkasanClientProps) {
                       <FileBarChart2 className="h-3.5 w-3.5" aria-hidden="true" />
                       <span>Lihat Rapor</span>
                     </button>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-2 text-xs font-semibold">
+                    {siswa.statusTuntas === "PERLU_PENGUATAN" && <span>Teori perlu penguatan</span>}
+                    {perluDinilaiPraktik(siswa.langkahSelesai, siswa.totalLangkah, siswa.nilaiPraktik) &&
+                      <span className="text-peringatan">Praktik menunggu nilai</span>}
                   </div>
 
                   {siswa.kelemahanKompetensi.length > 0 && (
@@ -835,6 +860,7 @@ export function RingkasanClient({ angkatanList, rekap }: RingkasanClientProps) {
                 [
                   { id: "SEMUA", label: "Semua" },
                   { id: "PERLU_PENGUATAN", label: "Perlu Penguatan" },
+                  { id: "MENUNGGU_PRAKTIK", label: "Menunggu Nilai Praktik" },
                   { id: "TUNTAS", label: "Tuntas" },
                   { id: "BELUM_SELESAI", label: "Belum" },
                 ] as const
@@ -843,6 +869,7 @@ export function RingkasanClient({ angkatanList, rekap }: RingkasanClientProps) {
                   key={tab.id}
                   type="button"
                   onClick={() => setFilterStatus(tab.id)}
+                  aria-pressed={filterStatus === tab.id}
                   className={[
                     "min-h-[38px] rounded-lg px-3 text-xs font-semibold transition-colors cursor-pointer",
                     filterStatus === tab.id
@@ -887,7 +914,7 @@ export function RingkasanClient({ angkatanList, rekap }: RingkasanClientProps) {
                   </td>
                 </tr>
               ) : (
-                barisGabungan.map(({ row, diag, nama, statusTuntas }) => {
+                barisGabungan.map(({ row, diag, nama, statusTuntas, menungguPraktik }) => {
                   const nilaiPre = diag?.nilaiPretest ?? row.nilai_pretest ?? null;
                   const nilaiPost =
                     diag?.nilaiPosttest ?? row.nilai_posttest ?? null;
@@ -961,7 +988,7 @@ export function RingkasanClient({ angkatanList, rekap }: RingkasanClientProps) {
 
                       <td className="px-3 py-3.5 text-teks">
                         <span>
-                          {row.materi_dibuka}/{row.total_materi}
+                          {row.materi_dibuka} dibuka
                         </span>
                         {typeof row.rata_kuis_materi === "number" && (
                           <span className="ml-1.5 rounded-md bg-utama-muda px-1.5 py-0.5 text-[11px] font-bold text-utama">
@@ -981,6 +1008,7 @@ export function RingkasanClient({ angkatanList, rekap }: RingkasanClientProps) {
 
                       <td className="px-3 py-3.5">
                         <StatusKetuntasanBadge status={statusTuntas} />
+                        {menungguPraktik && <p className="mt-1 text-xs font-semibold text-peringatan">Praktik menunggu nilai</p>}
                       </td>
 
                       <td className="px-3 py-3.5">
@@ -995,10 +1023,6 @@ export function RingkasanClient({ angkatanList, rekap }: RingkasanClientProps) {
                               </span>
                             ))}
                           </div>
-                        ) : statusTuntas === "TUNTAS" ? (
-                          <span className="text-xs font-medium text-sukses">
-                            Semua kompetensi tuntas
-                          </span>
                         ) : (
                           <span className="text-xs text-teks-redup">-</span>
                         )}
@@ -1098,13 +1122,8 @@ export function RingkasanClient({ angkatanList, rekap }: RingkasanClientProps) {
                     {raporDiag?.nilaiPretest ?? raporRekap?.nilai_pretest ?? "-"}{" "}
                     →{" "}
                     <span
-                      className={
-                        (raporDiag?.nilaiPosttest ??
-                          raporRekap?.nilai_posttest ??
-                          0) >= 75
-                          ? "text-sukses"
-                          : "text-peringatan"
-                      }
+                      className={raporDiag?.statusTuntas === "TUNTAS" ? "text-sukses" :
+                        raporDiag?.statusTuntas === "PERLU_PENGUATAN" ? "text-peringatan" : ""}
                     >
                       {raporDiag?.nilaiPosttest ??
                         raporRekap?.nilai_posttest ??
@@ -1116,6 +1135,12 @@ export function RingkasanClient({ angkatanList, rekap }: RingkasanClientProps) {
                       Gain {raporDiag.gain >= 0 ? `+${raporDiag.gain}` : raporDiag.gain} poin
                     </p>
                   )}
+                  <p className="mt-1 text-xs text-teks-redup">
+                    Praktik pada model{" "}
+                    {(raporDiag?.nilaiPraktik ?? raporRekap?.nilai_praktik) != null
+                      ? (raporDiag?.nilaiPraktik ?? raporRekap?.nilai_praktik) + "/100"
+                      : "belum dinilai"}
+                  </p>
                 </div>
 
                 <div className="rounded-[12px] border border-garis bg-latar/70 p-3">
@@ -1130,8 +1155,8 @@ export function RingkasanClient({ angkatanList, rekap }: RingkasanClientProps) {
                         : "-"}
                   </p>
                   <p className="mt-0.5 text-[11px] text-teks-redup">
-                    {raporDiag?.materiSelesai ?? raporRekap?.materi_dibuka ?? 0}/
-                    {raporDiag?.totalMateri ?? raporRekap?.total_materi ?? 3} modul
+                    {raporDiag ? raporDiag.materiSelesai + "/" + raporDiag.totalMateri + " modul aktif selesai"
+                      : (raporRekap?.materi_dibuka ?? 0) + " modul dibuka"}
                   </p>
                 </div>
 
@@ -1140,8 +1165,8 @@ export function RingkasanClient({ angkatanList, rekap }: RingkasanClientProps) {
                     Latihan AR Studio
                   </p>
                   <p className="mt-1 text-base font-bold text-teks">
-                    {raporDiag?.jumlahSesiAR ?? raporRekap?.jumlah_sesi_ar ?? 0}{" "}
-                    sesi
+                    {raporDiag ? raporDiag.jumlahSesiARSelesai + "/" + raporDiag.jumlahSesiAR + " sesi selesai"
+                      : (raporRekap?.jumlah_sesi_ar ?? 0) + " sesi tercatat"}
                   </p>
                   <p className="mt-0.5 text-[11px] text-teks-redup">
                     {formatDurasiMenit(
@@ -1171,6 +1196,53 @@ export function RingkasanClient({ angkatanList, rekap }: RingkasanClientProps) {
                 </div>
               </div>
 
+              {raporDiag && (
+                <RubrikPraktik
+                  key={raporDiag.pesertaId}
+                  pesertaId={raporDiag.pesertaId}
+                  onTersimpan={() => {
+                    setMuatUlangAnalitik((nilai) => nilai + 1);
+                    router.refresh();
+                  }}
+                />
+              )}
+
+              {raporDiag && (
+                <KoreksiNilai
+                  key={raporDiag.pesertaId}
+                  pesertaId={raporDiag.pesertaId}
+                  onTersimpan={() => {
+                    setMuatUlangAnalitik((nilai) => nilai + 1);
+                    router.refresh();
+                  }}
+                />
+              )}
+
+              {raporDiag && (
+                <section aria-label="Dasar penilaian teori" className="space-y-3 rounded-xl border border-garis p-4 text-sm">
+                  <h3 className="font-semibold">Dasar penilaian teori</h3>
+                  <p className="text-teks-redup">
+                    Teori perlu penguatan jika nilai posttest di bawah {BATAS_TEORI}, atau jika nilainya di bawah
+                    {" "}{BATAS_TEORI_DENGAN_KELEMAHAN} dan ada kompetensi di bawah {BATAS_TEORI}%.
+                    Rincian kompetensi memakai jawaban posttest yang tercatat atau jawaban pretest bila kompetensi itu belum dinilai di posttest. Koreksi administratif memperbarui nilai akhir, sedangkan analisis butir tetap memakai jawaban awal.
+                  </p>
+                  {raporDiag.versiTes.length > 0 ? (
+                    <ul aria-label="Versi instrumen" className="space-y-2">
+                      {raporDiag.versiTes.map(({ jenis, id, judul, dibuatAt, jumlahButir }) => (
+                        <li key={id} className="rounded-lg bg-latar px-3 py-2">
+                          <p className="font-semibold">{jenis === "PRETEST" ? "Pretest" : "Posttest"} - {judul}</p>
+                          <p className="text-teks-redup">Salinan angkatan {new Intl.DateTimeFormat("id-ID", { dateStyle: "medium", timeZone: "Asia/Jakarta" }).format(new Date(dibuatAt))} - {jumlahButir} butir</p>
+                          <p className="break-all text-xs text-teks-redup">ID instrumen {id}</p>
+                        </li>
+                      ))}
+                    </ul>
+                  ) : <p className="text-teks-redup">Belum ada salinan instrumen pada hasil yang tercatat.</p>}
+                  {raporDiag.tesTanpaVersi.length > 0 && (
+                    <p className="text-teks-redup">Versi soal tidak tercatat untuk {raporDiag.tesTanpaVersi.map((jenis) => jenis === "PRETEST" ? "pretest" : "posttest").join(" dan ")} lama.</p>
+                  )}
+                </section>
+              )}
+
               {/* 5-Competency Mastery Breakdown */}
               {raporDiag && (
                 <div className="space-y-2.5">
@@ -1183,7 +1255,7 @@ export function RingkasanClient({ angkatanList, rekap }: RingkasanClientProps) {
                         const pre = skor.pretest;
                         const post = skor.posttest;
                         const acuan = post ?? pre;
-                        const lemah = acuan !== null && acuan < 75;
+                        const lemah = acuan !== null && acuan < BATAS_TEORI;
 
                         return (
                           <div
@@ -1305,7 +1377,9 @@ export function RingkasanClient({ angkatanList, rekap }: RingkasanClientProps) {
                       aria-hidden="true"
                     />
                     <span>
-                      Tidak ada jawaban keliru pada kategori evaluasi ini.
+                      {raporDiag.tesTanpaVersi.length > 0
+                        ? "Rincian sebagian hasil lama tidak tersedia karena versi soal belum tercatat."
+                        : "Tidak ada rincian jawaban keliru pada kategori evaluasi ini."}
                     </span>
                   </div>
                 ) : (

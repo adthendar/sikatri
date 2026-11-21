@@ -1,5 +1,9 @@
 "use client";
 
+import { usePesertaId } from "@/components/ui/CakupanPeserta";
+import { kepalaPermintaanPeserta, kunciPenyimpananPeserta } from "@/lib/cakupan-peserta";
+import { tandaiArLokal } from "@/lib/progres-lokal";
+
 import React, {
   Suspense,
   useState,
@@ -50,7 +54,6 @@ import {
   getInfoJangkar,
   getInfoTahap,
   cariLandmarkTerdekatDariKetukan,
-  buatLandmarkWajahSintetis,
 } from "@/components/ar/anchors";
 import { useCamera } from "@/components/ar/useCamera";
 import { useFaceLandmarker } from "@/components/ar/useFaceLandmarker";
@@ -60,6 +63,7 @@ import {
   resetStateSmoothing,
   gambarOverlaySikatri,
   ambilFotoKomposit,
+  bidangPratinjauKamera,
 } from "@/components/ar/drawOverlay";
 import {
   pindaiKelainanKulitWajah,
@@ -100,6 +104,7 @@ type TipeEventLog =
   | "WAJAH_HILANG";
 
 interface ItemEventAR {
+  idLokal: string;
   tipe: TipeEventLog;
   waktu: string;
   sikatriId?: string | null;
@@ -112,7 +117,7 @@ interface LogOfflineSesi {
   sesiId?: string | null;
   mulaiAt: string;
   durasiDetik: number;
-  rataFps: number;
+  rataFps: number | null;
   jumlahFoto: number;
   perangkat: string;
   sikatriIdAwal?: string | null;
@@ -215,6 +220,7 @@ function ArStudioInner({
   onPhotoSaved,
   onSavePhoto,
 }: ArStudioProps) {
+  const pesertaId = usePesertaId();
   const router = useRouter();
   const searchParams = useSearchParams();
 
@@ -226,6 +232,15 @@ function ArStudioInner({
   // Query param ?debug=1 (FR-43), ?tahap=0..7, dan ?sikatri=slug (FR-62)
   const debugAktif = searchParams.get("debug") === "1";
   const paramTahapRaw = searchParams.get("tahap");
+  const kembaliMateri = validUuidAtauNull(searchParams.get("kembaliMateri"));
+  const bagianMateri = searchParams.get("bagianMateri");
+  const kembaliPraktik = searchParams.get("kembaliPraktik");
+  const tujuanKembali = kembaliMateri
+    ? "/materi/" + kembaliMateri + "#" +
+      (bagianMateri && /^tahap-[0-7]$/.test(bagianMateri) ? bagianMateri : "latihan-korektor")
+    : kembaliPraktik && /^[1-8]$/.test(kembaliPraktik)
+      ? "/praktik#langkah-" + kembaliPraktik
+      : "/beranda";
   const paramSikatri = searchParams.get("sikatri") ?? initialSlug ?? null;
 
   // State 8 Tahap Filter AR Rias Wajah Sikatri (Tahap 0 s.d. Tahap 7)
@@ -236,7 +251,7 @@ function ArStudioInner({
   const [modeTapJerawat, setModeTapJerawat] = useState<boolean>(false);
   const [tipeTapManual, setTipeTapManual] =
     useState<TipeKelainanKulit>("kemerahan");
-  const [autoScanKulit, setAutoScanKulit] = useState<boolean>(true);
+  const [autoScanKulit, setAutoScanKulit] = useState<boolean>(false);
   const [hasilAutoScan, setHasilAutoScan] =
     useState<HasilAutoScanKulit | null>(null);
   const [titikJerawatKustom, setTitikJerawatKustom] = useState<
@@ -283,7 +298,7 @@ function ArStudioInner({
   const [wajahTerdeteksi, setWajahTerdeteksi] = useState<boolean>(false);
   const [tampilkanPetunjukWajah, setTampilkanPetunjukWajah] =
     useState<boolean>(false);
-  const [fpsSaatIni, setFpsSaatIni] = useState<number>(30);
+  const [rataFpsSesi, setRataFpsSesi] = useState<number | null>(null);
   const [fotoTerakhir, setFotoTerakhir] = useState<FotoGaleri | null>(null);
   const [pesanNotifikasi, setPesanNotifikasi] = useState<string | null>(null);
   const [sedangAmbilFoto, setSedangAmbilFoto] = useState<boolean>(false);
@@ -309,6 +324,8 @@ function ArStudioInner({
     deteksiWajah,
   } = useFaceLandmarker();
 
+  const simulasiWajah = isFakeCamera || modeSintetis || searchParams.get("testFace") === "1";
+
   // Refs untuk loop render Canvas 2D dan pencatatan sesi
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const rafIdRef = useRef<number | null>(null);
@@ -318,16 +335,20 @@ function ArStudioInner({
   const waktuTerakhirWajahAdaRef = useRef<number>(0);
   const sudahLogWajahHilangRef = useRef<boolean>(false);
   const sudahAutoScanAwalRef = useRef<boolean>(false);
-  const autoScanAktifRef = useRef<boolean>(true);
+  const autoScanAktifRef = useRef<boolean>(false);
 
   // Refs pengukuran FPS & auto-downgrade (FR-42)
-  const frameTimestampsRef = useRef<number[]>([]);
-  const sampelFpsSesiRef = useRef<number[]>([]);
-  const waktuMulaiFpsRendahRef = useRef<number | null>(null);
+  const sampelFpsSesiRef = useRef({ frame: 0, durasiMs: 0, rataFps: null as number | null });
 
   // Refs pencatatan sesi AR ke server (FR-41)
   const sesiIdRef = useRef<string | null>(null);
-  const waktuMulaiSesiRef = useRef<number | null>(null);
+  const pembukaanSesiRef = useRef<{
+    idLokal: string;
+    mulaiMs: number;
+    sikatriIdAwal: string | null;
+    jangkarAwal: JangkarEnum;
+    hasil: Promise<string | null>;
+  } | null>(null);
   const jumlahFotoSesiRef = useRef<number>(0);
   const antreanEventRef = useRef<ItemEventAR[]>([]);
   const sesiSudahDitutupRef = useRef<boolean>(false);
@@ -438,7 +459,7 @@ function ArStudioInner({
     let batal = false;
     async function ambilDaftarSikatri() {
       try {
-        const res = await fetch("/api/konten", { cache: "no-store" });
+        const res = await fetch("/api/konten", { cache: "no-store", headers: kepalaPermintaanPeserta(pesertaId) });
         if (!res.ok) return;
         const json = await res.json();
         if (
@@ -472,7 +493,7 @@ function ArStudioInner({
     return () => {
       batal = true;
     };
-  }, [muatGambarSikatri]);
+  }, [muatGambarSikatri, pesertaId]);
 
   // Terapkan query parameter ?tahap=0..7 atau ?sikatri=slug
   useEffect(() => {
@@ -507,7 +528,8 @@ function ArStudioInner({
     }
 
     try {
-      const tersimpan = window.localStorage.getItem(STORAGE_KEY_PENGATURAN);
+      if (!pesertaId) return;
+      const tersimpan = window.localStorage.getItem(kunciPenyimpananPeserta(pesertaId, STORAGE_KEY_PENGATURAN));
       if (tersimpan) {
         const parsed = JSON.parse(tersimpan);
         if (
@@ -530,14 +552,15 @@ function ArStudioInner({
     } catch {
       // Abaikan
     }
-  }, [paramTahapRaw, paramSikatri, daftarSikatri]);
+  }, [paramTahapRaw, paramSikatri, daftarSikatri, pesertaId]);
 
   // Simpan pengaturan terakhir ke localStorage
   useEffect(() => {
     if (typeof window === "undefined") return;
     try {
+      if (!pesertaId) return;
       window.localStorage.setItem(
-        STORAGE_KEY_PENGATURAN,
+        kunciPenyimpananPeserta(pesertaId, STORAGE_KEY_PENGATURAN),
         JSON.stringify({
           sikatriId: sikatriAktif.id,
           sikatriSlug: sikatriAktif.slug,
@@ -554,6 +577,7 @@ function ArStudioInner({
       // Abaikan
     }
   }, [
+    pesertaId,
     sikatriAktif.id,
     sikatriAktif.slug,
     tahapAktif,
@@ -564,79 +588,6 @@ function ArStudioInner({
     transparansiPersen,
     cermin,
   ]);
-
-  // Kirim antrean log sesi AR yang tertunda saat offline ketika kembali online
-  const kirimAntrianOffline = useCallback(async () => {
-    if (typeof window === "undefined" || !navigator.onLine) return;
-    try {
-      const raw = window.localStorage.getItem(STORAGE_KEY_ANTRIAN_AR);
-      if (!raw) return;
-      const daftar: LogOfflineSesi[] = JSON.parse(raw);
-      if (!Array.isArray(daftar) || daftar.length === 0) return;
-
-      const sisa: LogOfflineSesi[] = [];
-      for (const item of daftar) {
-        try {
-          let targetSesiId = item.sesiId;
-          if (!targetSesiId) {
-            const resMulai = await fetch("/api/ar/sesi", {
-              method: "POST",
-              headers: { "Content-Type": "application/json" },
-              body: JSON.stringify({
-                action: "mulai",
-                perangkat: item.perangkat,
-                sikatriId: item.sikatriIdAwal ?? null,
-                jangkar: item.jangkarAwal ?? null,
-              }),
-            });
-            if (resMulai.ok) {
-              const jsonMulai = await resMulai.json();
-              targetSesiId = jsonMulai.sesiId;
-            }
-          }
-
-          if (targetSesiId) {
-            const resSelesai = await fetch("/api/ar/sesi", {
-              method: "PATCH",
-              headers: { "Content-Type": "application/json" },
-              body: JSON.stringify({
-                sesiId: targetSesiId,
-                durasiDetik: item.durasiDetik,
-                rataFps: item.rataFps,
-                jumlahFoto: item.jumlahFoto,
-                perangkat: item.perangkat,
-                events: item.events,
-              }),
-            });
-            if (!resSelesai.ok) {
-              sisa.push(item);
-            }
-          } else {
-            sisa.push(item);
-          }
-        } catch {
-          sisa.push(item);
-        }
-      }
-
-      if (sisa.length === 0) {
-        window.localStorage.removeItem(STORAGE_KEY_ANTRIAN_AR);
-      } else {
-        window.localStorage.setItem(
-          STORAGE_KEY_ANTRIAN_AR,
-          JSON.stringify(sisa)
-        );
-      }
-    } catch {
-      // Abaikan
-    }
-  }, []);
-
-  useEffect(() => {
-    kirimAntrianOffline();
-    window.addEventListener("online", kirimAntrianOffline);
-    return () => window.removeEventListener("online", kirimAntrianOffline);
-  }, [kirimAntrianOffline]);
 
   // Fungsi catat event ke dalam antrean batch
   const tambahEventLog = useCallback(
@@ -649,6 +600,7 @@ function ArStudioInner({
       }
     ) => {
       antreanEventRef.current.push({
+        idLokal: crypto.randomUUID(),
         tipe,
         waktu: new Date().toISOString(),
         sikatriId: getValidDbSikatriId(opsi?.sikatriId ?? sikatriAktif.id),
@@ -665,146 +617,113 @@ function ArStudioInner({
     if (!sesiId || antreanEventRef.current.length === 0) return;
     if (typeof navigator !== "undefined" && !navigator.onLine) return;
 
-    const batch = antreanEventRef.current.splice(0, 50);
+    const batch = antreanEventRef.current.slice(0, 50);
     try {
       const res = await fetch("/api/ar/sesi", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: kepalaPermintaanPeserta(pesertaId, { "Content-Type": "application/json" }),
         body: JSON.stringify({
           action: "event",
           sesiId,
           events: batch,
         }),
       });
-      if (!res.ok) {
-        antreanEventRef.current.unshift(...batch);
+      if (res.ok && sesiIdRef.current === sesiId) {
+        const terkirim = new Set(batch.map(({ idLokal }) => idLokal));
+        antreanEventRef.current = antreanEventRef.current.filter(({ idLokal }) => !terkirim.has(idLokal));
       }
     } catch {
-      antreanEventRef.current.unshift(...batch);
+      // Batch tetap tersedia untuk pengiriman ulang.
     }
-  }, []);
+  }, [pesertaId]);
 
-  // Mulai pencatatan sesi AR saat kamera aktif (FR-41)
-  const mulaiSesiLogServer = useCallback(async () => {
-    waktuMulaiSesiRef.current = Date.now();
+  const mulaiSesiLogServer = useCallback(() => {
+    tandaiArLokal(pesertaId);
     jumlahFotoSesiRef.current = 0;
-    sampelFpsSesiRef.current = [];
+    sampelFpsSesiRef.current = { frame: 0, durasiMs: 0, rataFps: null };
+    setRataFpsSesi(null);
     antreanEventRef.current = [];
     sesiSudahDitutupRef.current = false;
     sesiIdRef.current = null;
 
-    const perangkat = ringkasUserAgent();
-    const sikatriUuid = getValidDbSikatriId(sikatriAktif.id);
+    const idLokal = crypto.randomUUID();
+    const mulaiMs = Date.now();
+    const sikatriIdAwal = getValidDbSikatriId(sikatriAktif.id);
+    const jangkarAwal = pengaturanRef.current.jangkar;
+    const hasil = fetch("/api/ar/sesi", {
+      method: "POST",
+      headers: kepalaPermintaanPeserta(pesertaId, { "Content-Type": "application/json" }),
+      body: JSON.stringify({
+        action: "mulai", idLokal, perangkat: ringkasUserAgent(),
+        sikatriId: sikatriIdAwal, jangkar: jangkarAwal,
+      }),
+      keepalive: true,
+    }).then(async (res) => {
+      if (!res.ok) return null;
+      const data: { sesiId?: string } = await res.json();
+      const sesiId = data.sesiId ?? null;
+      if (pembukaanSesiRef.current?.idLokal === idLokal) sesiIdRef.current = sesiId;
+      return sesiId;
+    }).catch(() => null);
 
+    pembukaanSesiRef.current = { idLokal, mulaiMs, sikatriIdAwal, jangkarAwal, hasil };
+    return hasil;
+  }, [getValidDbSikatriId, pesertaId, sikatriAktif.id]);
+
+  const perbaruiAntrianSesiLokal = useCallback((item: LogOfflineSesi, sudahTerkirim = false) => {
+    if (!pesertaId) return;
     try {
-      const res = await fetch("/api/ar/sesi", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          action: "mulai",
-          perangkat,
-          sikatriId: sikatriUuid,
-          jangkar: pengaturanRef.current.jangkar,
-        }),
-      });
-      if (res.ok) {
-        const data = await res.json();
-        if (data?.sesiId) {
-          sesiIdRef.current = data.sesiId;
-        }
-      }
+      const key = kunciPenyimpananPeserta(pesertaId, STORAGE_KEY_ANTRIAN_AR);
+      const raw = window.localStorage.getItem(key);
+      const daftar: LogOfflineSesi[] = raw ? JSON.parse(raw) : [];
+      const sisa = daftar.filter(({ idLokal }) => idLokal !== item.idLokal);
+      if (!sudahTerkirim) sisa.push(item);
+      window.localStorage.setItem(key, JSON.stringify(sisa.slice(-25)));
     } catch {
-      // Jika sedang offline, sesi akan disimpan ke antrean offline saat selesai
+      // Pengiriman ke server tetap berjalan bila penyimpanan lokal tidak tersedia.
     }
-  }, [getValidDbSikatriId, sikatriAktif.id]);
+  }, [pesertaId]);
 
-  // Akhiri pencatatan sesi AR dan kirim PATCH /api/ar/sesi (FR-41 & Uji #20)
   const selesaikanSesiLogServer = useCallback(() => {
-    if (sesiSudahDitutupRef.current || !waktuMulaiSesiRef.current) {
-      return;
-    }
+    const pembukaan = pembukaanSesiRef.current;
+    if (sesiSudahDitutupRef.current || !pembukaan) return;
     sesiSudahDitutupRef.current = true;
 
-    const durasiDetik = Math.max(
-      1,
-      Math.round((Date.now() - waktuMulaiSesiRef.current) / 1000)
-    );
-    const kumpulanFps = sampelFpsSesiRef.current;
-    const rataFps =
-      kumpulanFps.length > 0
-        ? Number(
-            (
-              kumpulanFps.reduce((a, b) => a + b, 0) / kumpulanFps.length
-            ).toFixed(1)
-          )
-        : 30;
+    const durasiDetik = Math.max(1, Math.round((Date.now() - pembukaan.mulaiMs) / 1000));
+    const { rataFps } = sampelFpsSesiRef.current;
     const jumlahFoto = jumlahFotoSesiRef.current;
     const perangkat = ringkasUserAgent();
-    const sisaEvents = [...antreanEventRef.current];
+    const events = [...antreanEventRef.current];
     antreanEventRef.current = [];
-    const sesiId = sesiIdRef.current;
+    const catatan: LogOfflineSesi = {
+      idLokal: pembukaan.idLokal, sesiId: sesiIdRef.current,
+      mulaiAt: new Date(pembukaan.mulaiMs).toISOString(),
+      durasiDetik, rataFps, jumlahFoto, perangkat, events,
+      sikatriIdAwal: pembukaan.sikatriIdAwal, jangkarAwal: pembukaan.jangkarAwal,
+    };
+    perbaruiAntrianSesiLokal(catatan);
 
-    if (sesiId && typeof navigator !== "undefined" && navigator.onLine) {
-      const payload = JSON.stringify({
-        sesiId,
-        durasiDetik,
-        rataFps,
-        jumlahFoto,
-        perangkat,
-        events: sisaEvents,
-      });
-
-      fetch("/api/ar/sesi", {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: payload,
-        keepalive: true,
-      }).catch(() => {
-        simpanSesiKeAntrianLokal({
-          idLokal: `sesi-${Date.now()}`,
-          sesiId,
-          mulaiAt: new Date(
-            waktuMulaiSesiRef.current ?? Date.now()
-          ).toISOString(),
-          durasiDetik,
-          rataFps,
-          jumlahFoto,
-          perangkat,
-          events: sisaEvents,
+    const kirim = async (sesiId: string | null) => {
+      if (!sesiId || !navigator.onLine) return;
+      try {
+        const respons = await fetch("/api/ar/sesi", {
+          method: "PATCH",
+          headers: kepalaPermintaanPeserta(pesertaId, { "Content-Type": "application/json" }),
+          body: JSON.stringify({ sesiId, durasiDetik, rataFps, jumlahFoto, perangkat, events }),
+          keepalive: true,
         });
-      });
-    } else {
-      simpanSesiKeAntrianLokal({
-        idLokal: `sesi-${Date.now()}`,
-        sesiId,
-        mulaiAt: new Date(
-          waktuMulaiSesiRef.current ?? Date.now()
-        ).toISOString(),
-        durasiDetik,
-        rataFps,
-        jumlahFoto,
-        perangkat,
-        sikatriIdAwal: getValidDbSikatriId(sikatriAktif.id),
-        jangkarAwal: pengaturanRef.current.jangkar,
-        events: sisaEvents,
-      });
-    }
-  }, [getValidDbSikatriId, sikatriAktif.id]);
+        if (respons.ok) perbaruiAntrianSesiLokal(catatan, true);
+      } catch {
+        // Catatan sudah disimpan untuk sinkronisasi ulang.
+      }
+    };
 
-  function simpanSesiKeAntrianLokal(item: LogOfflineSesi) {
-    if (typeof window === "undefined") return;
-    try {
-      const raw = window.localStorage.getItem(STORAGE_KEY_ANTRIAN_AR);
-      const daftar: LogOfflineSesi[] = raw ? JSON.parse(raw) : [];
-      daftar.push(item);
-      window.localStorage.setItem(
-        STORAGE_KEY_ANTRIAN_AR,
-        JSON.stringify(daftar.slice(-25))
-      );
-    } catch {
-      // Abaikan
+    if (catatan.sesiId) {
+      void kirim(catatan.sesiId);
+    } else {
+      void pembukaan.hasil.then(kirim);
     }
-  }
+  }, [pesertaId, perbaruiAntrianSesiLokal]);
 
   useEffect(() => {
     if (statusKamera !== "aktif") return;
@@ -839,16 +758,19 @@ function ArStudioInner({
     }
   };
 
-  // Handler jalankan Auto-Scan Kelainan Kulit (mendeteksi jerawat kemerahan & bekas luka gelap termasuk dahi atas)
   const handleScanUlangKulit = useCallback(
     (tampilkanToast = true) => {
-      const lm =
-        landmarksTerakhirRef.current ?? buatLandmarkWajahSintetis(0);
+      const lm = landmarksTerakhirRef.current;
+      if (!lm) {
+        if (tampilkanToast) tampilkanNotifikasi("Posisikan wajah di kamera sebelum memindai.");
+        return;
+      }
+      sudahAutoScanAwalRef.current = true;
       const hasil = pindaiKelainanKulitWajah({
         video: videoRef.current,
         landmarks: lm,
         cermin: pengaturanRef.current.cermin,
-        modeSintetis: isFakeCamera || modeSintetis,
+        modeSintetis: simulasiWajah,
       });
       setHasilAutoScan(hasil);
       setTitikJerawatKustom((prev) =>
@@ -856,11 +778,11 @@ function ArStudioInner({
       );
       if (tampilkanToast) {
         tampilkanNotifikasi(
-          `Auto-Scan: ${hasil.jumlahKemerahan} titik merah & ${hasil.jumlahGelap} bekas luka/gelap terdeteksi`
+          `Auto-Scan: ${hasil.jumlahKemerahan} titik merah & ${hasil.jumlahGelap} area gelap terdeteksi`
         );
       }
     },
-    [isFakeCamera, modeSintetis, tampilkanNotifikasi, videoRef]
+    [simulasiWajah, tampilkanNotifikasi, videoRef]
   );
 
   // Handler toggle Auto-Scan Kulit ON / OFF
@@ -884,7 +806,7 @@ function ArStudioInner({
   const handleKeluarAR = () => {
     selesaikanSesiLogServer();
     tutupKamera();
-    router.push("/beranda");
+    router.push(tujuanKembali);
   };
 
   // Loop deteksi wajah & render Canvas 2D setiap frame (FR-33, FR-39, FR-42)
@@ -896,38 +818,48 @@ function ArStudioInner({
     let aktif = true;
     waktuTerakhirWajahAdaRef.current = performance.now();
 
+    let awalSampel: number | null = null;
+    let jumlahFrame = 0;
+    let fps = 0;
+    let awalFpsRendah: number | null = null;
+
+    const resetSampel = () => {
+      awalSampel = null;
+      jumlahFrame = 0;
+      awalFpsRendah = null;
+    };
+
+    const catatFrame = (now: number) => {
+      if (awalSampel === null) {
+        awalSampel = now;
+        return;
+      }
+      jumlahFrame += 1;
+      const durasiMs = now - awalSampel;
+      if (durasiMs < 1000) return;
+
+      fps = jumlahFrame * 1000 / durasiMs;
+      const total = sampelFpsSesiRef.current;
+      total.frame += jumlahFrame;
+      total.durasiMs += durasiMs;
+      total.rataFps = Math.round(total.frame * 10_000 / total.durasiMs) / 10;
+      setRataFpsSesi(total.rataFps);
+      awalSampel = now;
+      jumlahFrame = 0;
+
+      if (fps >= 10) {
+        awalFpsRendah = null;
+      } else {
+        awalFpsRendah ??= now - durasiMs;
+        if (!resolusiRendah && now - awalFpsRendah >= 5000) turunkanResolusi();
+      }
+    };
+
     const loopFrame = (now: number) => {
       if (!aktif) return;
 
       const video = videoRef.current;
       const canvas = canvasRef.current;
-
-      const tsList = frameTimestampsRef.current;
-      tsList.push(now);
-      while (tsList.length > 0 && tsList[0] < now - 1000) {
-        tsList.shift();
-      }
-      const fps = tsList.length;
-
-      if (tsList.length % 15 === 0) {
-        setFpsSaatIni(fps);
-        if (fps > 0) {
-          sampelFpsSesiRef.current.push(fps);
-        }
-
-        if (fps < 10 && now - (waktuMulaiSesiRef.current ?? now) > 2000) {
-          if (waktuMulaiFpsRendahRef.current === null) {
-            waktuMulaiFpsRendahRef.current = now;
-          } else if (
-            now - waktuMulaiFpsRendahRef.current >= 5000 &&
-            !resolusiRendah
-          ) {
-            turunkanResolusi();
-          }
-        } else {
-          waktuMulaiFpsRendahRef.current = null;
-        }
-      }
 
       if (video && canvas) {
         const targetW =
@@ -964,7 +896,7 @@ function ArStudioInner({
                 video,
                 landmarks,
                 cermin: pengaturanRef.current.cermin,
-                modeSintetis: isFakeCamera || modeSintetis,
+                modeSintetis: simulasiWajah,
               });
               setHasilAutoScan(hasilAwal);
               setTitikJerawatKustom((prev) =>
@@ -990,7 +922,7 @@ function ArStudioInner({
               tampilkanTitikJangkarHalus: true,
               tampilkanPanduanWajah: panduanRef.current.tampilkanPanduanWajah,
               tampilkanMeshWajah: panduanRef.current.tampilkanMeshWajah,
-              tampilkanSiluetSintetis: isFakeCamera || modeSintetis,
+              tampilkanSiluetSintetis: simulasiWajah,
             });
           } else {
             landmarksTerakhirRef.current = null;
@@ -1007,16 +939,23 @@ function ArStudioInner({
               }
             }
           }
+          if (!document.hidden && video.readyState >= 2 && !video.paused && !video.ended) {
+            catatFrame(now);
+          } else {
+            resetSampel();
+          }
         }
       }
 
       rafIdRef.current = requestAnimationFrame(loopFrame);
     };
 
+    document.addEventListener("visibilitychange", resetSampel);
     rafIdRef.current = requestAnimationFrame(loopFrame);
 
     return () => {
       aktif = false;
+      document.removeEventListener("visibilitychange", resetSampel);
       if (rafIdRef.current !== null) {
         cancelAnimationFrame(rafIdRef.current);
       }
@@ -1027,7 +966,7 @@ function ArStudioInner({
     videoRef,
     deteksiWajah,
     isFakeCamera,
-    modeSintetis,
+    simulasiWajah,
     sikatriAktif.gambarUrl,
     debugAktif,
     resolusiRendah,
@@ -1062,13 +1001,17 @@ function ArStudioInner({
     e: React.MouseEvent<HTMLDivElement, MouseEvent>
   ) => {
     if (modeTapJerawat) {
-      const rect = e.currentTarget.getBoundingClientRect();
-      const normTapX =
-        rect.width > 0 ? (e.clientX - rect.left) / rect.width : 0.45;
-      const normTapY =
-        rect.height > 0 ? (e.clientY - rect.top) / rect.height : 0.52;
-      const acuanLandmarks =
-        landmarksTerakhirRef.current ?? buatLandmarkWajahSintetis(0);
+      const canvas = canvasRef.current;
+      const acuanLandmarks = landmarksTerakhirRef.current;
+      if (!canvas || !acuanLandmarks) {
+        tampilkanNotifikasi("Posisikan wajah di kamera sebelum menambahkan titik.");
+        return;
+      }
+      const rect = canvas.getBoundingClientRect();
+      if (rect.width <= 0 || rect.height <= 0) return;
+      const bidang = bidangPratinjauKamera(canvas.width, canvas.height, rect.width, rect.height);
+      const normTapX = (bidang.x + ((e.clientX - rect.left) / rect.width) * bidang.lebar) / canvas.width;
+      const normTapY = (bidang.y + ((e.clientY - rect.top) / rect.height) * bidang.tinggi) / canvas.height;
       const hasil = cariLandmarkTerdekatDariKetukan({
         normTapX,
         normTapY,
@@ -1085,13 +1028,13 @@ function ArStudioInner({
         sumber: "manual",
         label:
           tipeTapManual === "gelap"
-            ? "Bekas Luka / Area Gelap Manual"
+            ? "Flek / Area Gelap Manual"
             : "Titik Jerawat / Kemerahan Manual",
       };
       setTitikJerawatKustom((prev) => [...prev.slice(-11), titikBaru]);
       tampilkanNotifikasi(
         tipeTapManual === "gelap"
-          ? "Titik bekas luka/gelap (Korektor Oranye) ditambahkan"
+          ? "Titik area gelap ditambahkan"
           : tahapAktif === 2
             ? "Titik korektor hijau ditambahkan pada wajah"
             : "Titik jerawat ditambahkan pada wajah"
@@ -1184,17 +1127,24 @@ function ArStudioInner({
   // Handler tombol Ambil Foto (FR-38 & Uji #13)
   const handleAmbilFoto = async () => {
     if (sedangAmbilFoto) return;
+    const landmarks = landmarksTerakhirRef.current;
+    if (!landmarks) {
+      tampilkanNotifikasi("Posisikan wajah di kamera sebelum mengambil foto.");
+      return;
+    }
     setSedangAmbilFoto(true);
 
     try {
       const imgSikatri =
         cacheGambarRef.current[sikatriAktif.gambarUrl] ?? null;
+      const rect = canvasRef.current?.getBoundingClientRect();
       const dataUrl = ambilFotoKomposit({
+        ukuranPratinjau: rect ? { lebar: rect.width, tinggi: rect.height } : undefined,
         video: videoRef.current,
-        landmarks: landmarksTerakhirRef.current,
+        landmarks,
         gambarSikatri: imgSikatri,
         pengaturan: pengaturanRef.current,
-        tampilkanSiluetSintetis: isFakeCamera || modeSintetis,
+        tampilkanSiluetSintetis: simulasiWajah,
       });
 
       if (!dataUrl) {
@@ -1203,9 +1153,9 @@ function ArStudioInner({
       }
 
       const infoTahap = getInfoTahap(tahapAktif);
-      const fotoBaru = await simpanFotoGaleri({
+      const fotoBaru = await simpanFotoGaleri(pesertaId, {
         dataUrl,
-        sikatriNama: `${infoTahap.labelTombol} (${infoTahap.nomor})`,
+        sikatriNama: (simulasiWajah ? "Simulasi: " : "") + `${infoTahap.labelTombol} (${infoTahap.nomor})`,
         jangkar: getLabelJangkar(jangkar),
       });
 
@@ -1270,9 +1220,9 @@ function ArStudioInner({
             <div className="flex items-center gap-2.5">
               <button
                 type="button"
-                onClick={() => router.push("/beranda")}
+                onClick={() => router.push(tujuanKembali)}
                 aria-label="Kembali"
-                className="-ml-1 flex h-10 w-10 items-center justify-center rounded-lg text-white/90 hover:bg-white/10 active:scale-95 transition-colors cursor-pointer"
+                className="-ml-1 flex h-11 w-11 items-center justify-center rounded-lg text-white/90 hover:bg-white/10 active:scale-95 transition-colors cursor-pointer"
               >
                 <ChevronLeft className="h-5 w-5" aria-hidden="true" />
               </button>
@@ -1545,7 +1495,7 @@ function ArStudioInner({
                   type="button"
                   disabled={sedangMemuat}
                   onClick={handleBukaKamera}
-                  className="inline-flex min-h-[52px] w-full items-center justify-center gap-2.5 rounded-xl bg-[#B4536A] px-6 py-3.5 text-base font-bold text-white hover:bg-[#9E4459] active:scale-[0.99] disabled:opacity-50 transition-colors cursor-pointer"
+                  className="inline-flex min-h-[52px] w-full items-center justify-center gap-2.5 rounded-xl bg-utama px-6 py-3.5 text-base font-bold text-white hover:bg-utama-gelap active:scale-[0.99] disabled:opacity-50 transition-colors cursor-pointer"
                 >
                   {statusKamera === "ditolak" || statusKamera === "galat" ? (
                     <RefreshCw className="h-5 w-5" aria-hidden="true" />
@@ -1578,18 +1528,18 @@ function ArStudioInner({
       style={{ colorScheme: "dark", accentColor: "#F43F5E" }}
     >
       {/* 1. TOP STUDIO HEADER BAR */}
-      <header className="z-30 flex h-12 shrink-0 items-center justify-between border-b border-white/10 bg-[#18151E] px-3">
+      <header className="z-30 flex min-h-12 shrink-0 items-center justify-between gap-2 border-b border-white/10 bg-[#18151E] px-2 py-1 sm:px-3">
         <div className="flex items-center gap-2">
           <button
             type="button"
             onClick={handleKeluarAR}
             aria-label="Kembali"
-            className="flex h-9 w-9 items-center justify-center rounded-lg bg-white/5 text-white hover:bg-white/15 active:scale-95 transition-colors cursor-pointer"
+            className="flex h-11 w-11 items-center justify-center rounded-lg bg-white/5 text-white hover:bg-white/15 active:scale-95 transition-colors cursor-pointer"
           >
             <ChevronLeft className="h-5 w-5" aria-hidden="true" />
           </button>
           <div className="flex items-center gap-2">
-            <span className="font-judul text-sm font-bold text-white">
+            <span className="hidden font-judul text-sm font-bold text-white sm:inline">
               Sikatri AR Studio
             </span>
             <span className="hidden md:inline-flex items-center rounded bg-white/10 px-2 py-0.5 text-[10px] font-semibold text-white/80">
@@ -1598,8 +1548,7 @@ function ArStudioInner({
           </div>
         </div>
 
-        {/* Status Deteksi Wajah & FPS di Tengah Toolbar */}
-        <div className="flex items-center gap-2">
+        <div className="flex min-w-0 flex-wrap items-center justify-center gap-x-2 gap-y-0.5">
           {wajahTerdeteksi ? (
             <div
               role="status"
@@ -1622,13 +1571,13 @@ function ArStudioInner({
 
           <span
             data-testid="badge-webgl-hd"
-            className="inline-flex items-center rounded-md bg-rose-500/20 border border-rose-400/40 px-2 py-1 text-[11px] font-bold text-rose-200"
+            className="hidden items-center rounded-md border border-rose-400/40 bg-rose-500/20 px-2 py-1 text-xs font-bold text-rose-200 lg:inline-flex"
           >
             WebGL HD
           </span>
 
-          <span className="hidden sm:inline-flex items-center rounded-md bg-white/5 border border-white/10 px-2 py-1 font-mono text-[11px] text-white/75 tabular-nums">
-            {fpsSaatIni} FPS
+          <span data-testid="fps-rata-sesi" className="text-center text-[11px] text-white/80 tabular-nums">
+            {rataFpsSesi === null ? "Mengukur FPS" : `Rata-rata ${rataFpsSesi.toLocaleString("id-ID")} FPS`}
           </span>
         </div>
 
@@ -1641,7 +1590,7 @@ function ArStudioInner({
             aria-label="Face Guide Garis Panduan"
             title="Tampilkan Garis Oval Putus-Putus Panduan Zona (Face Guide)"
             className={[
-              "inline-flex h-9 items-center gap-1.5 rounded-lg px-2.5 text-xs font-semibold transition-all cursor-pointer",
+              "inline-flex h-11 min-w-11 items-center justify-center gap-1.5 rounded-lg px-2.5 text-xs font-semibold transition-all cursor-pointer",
               tampilkanPanduanWajah
                 ? "bg-amber-400/20 border border-amber-400/50 text-amber-200"
                 : "bg-white/5 border border-white/10 text-white/70 hover:bg-white/10",
@@ -1661,7 +1610,7 @@ function ArStudioInner({
             aria-pressed={tampilkanMeshWajah}
             title="Tampilkan 478 Titik Mesh Wajah"
             className={[
-              "hidden sm:inline-flex h-9 items-center gap-1 rounded-lg px-2.5 text-xs font-semibold transition-all cursor-pointer",
+              "hidden h-11 min-w-11 items-center justify-center gap-1 rounded-lg px-2.5 text-xs font-semibold transition-all cursor-pointer sm:inline-flex",
               tampilkanMeshWajah
                 ? "bg-sky-400/20 border border-sky-400/50 text-sky-200"
                 : "bg-white/5 border border-white/10 text-white/70 hover:bg-white/10",
@@ -1678,7 +1627,7 @@ function ArStudioInner({
             aria-pressed={cermin}
             title="Cermin"
             className={[
-              "flex h-9 w-9 items-center justify-center rounded-lg transition-all cursor-pointer",
+              "flex h-11 w-11 items-center justify-center rounded-lg transition-all cursor-pointer",
               cermin
                 ? "bg-white/10 text-white hover:bg-white/20"
                 : "bg-rose-600 text-white",
@@ -1692,7 +1641,7 @@ function ArStudioInner({
             onClick={handleResetPengaturan}
             aria-label="Reset"
             title="Reset"
-            className="flex h-9 w-9 items-center justify-center rounded-lg bg-white/10 text-white hover:bg-white/20 transition-all cursor-pointer"
+            className="flex h-11 w-11 items-center justify-center rounded-lg bg-white/10 text-white hover:bg-white/20 transition-all cursor-pointer"
           >
             <RotateCcw className="h-4 w-4" />
           </button>
@@ -1713,7 +1662,7 @@ function ArStudioInner({
                 handlePilihTahap(((tahapAktif + 7) % 8) as IndeksTahapSikatri)
               }
               aria-label="Tahap sebelumnya"
-              className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-white/5 text-white hover:bg-white/15 cursor-pointer"
+              className="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg bg-white/5 text-white hover:bg-white/15 cursor-pointer"
             >
               <ChevronLeft className="h-4 w-4" />
             </button>
@@ -1722,21 +1671,26 @@ function ArStudioInner({
               data-testid="banner-tahap-sikatri"
               className="flex flex-1 flex-col items-center text-center min-w-0"
             >
-              <div className="flex items-center gap-2">
+              <div className="flex w-full items-center justify-center gap-2">
                 <span
                   data-testid="nomor-tahap-sikatri"
-                  className="inline-flex items-center rounded-md px-2 py-0.5 text-[11px] font-extrabold text-[#121016]"
+                  className="inline-flex shrink-0 items-center rounded-md px-2 py-0.5 text-[11px] font-extrabold text-[#121016]"
                   style={{ backgroundColor: infoTahapAktif.warnaAksen }}
                 >
                   {infoTahapAktif.nomor}
                 </span>
-                <span className="truncate text-xs sm:text-sm font-bold text-white">
+                <span className="min-w-0 text-xs font-bold leading-snug text-white sm:text-sm">
                   {infoTahapAktif.instruksi}
                 </span>
               </div>
-              <span className="mt-0.5 truncate text-[11px] text-white/65 max-w-md">
+              {tahapAktif === 7 && (
+                <span className="text-[11px] text-white/85">
+                  Kiri: kelainan kulit. Kanan: hasil akhir.
+                </span>
+              )}
+              <span className="mt-0.5 max-w-md text-[11px] leading-snug text-white/75">
                 {modeTapJerawat && (tahapAktif === 0 || tahapAktif === 2)
-                  ? "Mode Tap Jerawat aktif: ketuk bagian wajah untuk menambah titik jerawat/korektor hijau"
+                  ? "Mode titik aktif. Ketuk zona wajah untuk menambah titik."
                   : "Ketuk layar wajah untuk lanjut ke tahap berikutnya"}
               </span>
             </div>
@@ -1747,11 +1701,17 @@ function ArStudioInner({
                 handlePilihTahap(((tahapAktif + 1) % 8) as IndeksTahapSikatri)
               }
               aria-label="Tahap berikutnya"
-              className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-white/5 text-white hover:bg-white/15 cursor-pointer"
+              className="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg bg-white/5 text-white hover:bg-white/15 cursor-pointer"
             >
               <ChevronRight className="h-4 w-4" aria-hidden="true" />
             </button>
           </div>
+
+          {simulasiWajah && (
+            <p className="shrink-0 bg-amber-950 px-3 py-1 text-center text-xs font-semibold text-amber-100">
+              Mode simulasi wajah
+            </p>
+          )}
 
           {/* Area Sentuh Kamera (Tap-to-Advance atau Tap-to-Place Acne Spot) */}
           <div
@@ -1784,121 +1744,9 @@ function ArStudioInner({
               data-nomor-tahap={infoTahapAktif.nomor}
               data-jangkar={jangkar}
               data-wajah-terdeteksi={wajahTerdeteksi ? "true" : "false"}
-              data-fps={fpsSaatIni}
+              data-fps={rataFpsSesi ?? undefined}
               className="pointer-events-none absolute inset-0 h-full w-full object-cover"
             />
-
-            {/* Tombol Melayang di Kiri Bawah Viewport: Tahan Wajah Asli, Auto-Scan Kulit & Mode Tap Jerawat */}
-            <div
-              onClick={(e) => e.stopPropagation()}
-              className="absolute bottom-3 left-3 z-20 flex flex-wrap items-center gap-1.5"
-            >
-              <button
-                type="button"
-                onPointerDown={() => setTahanWajahAsli(true)}
-                onPointerUp={() => setTahanWajahAsli(false)}
-                onPointerLeave={() => setTahanWajahAsli(false)}
-                onPointerCancel={() => setTahanWajahAsli(false)}
-                className={[
-                  "inline-flex min-h-[34px] items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors cursor-pointer",
-                  tahanWajahAsli
-                    ? "bg-rose-600 text-white"
-                    : "bg-[#18151E]/90 border border-white/15 text-white/90 hover:bg-[#18151E]",
-                ].join(" ")}
-              >
-                <Eye className="h-3.5 w-3.5" aria-hidden="true" />
-                <span>
-                  {tahanWajahAsli ? "Menampilkan Wajah Asli" : "Tahan: Asli"}
-                </span>
-              </button>
-
-              <button
-                type="button"
-                data-testid="btn-auto-scan-kulit"
-                onClick={handleToggleAutoScanKulit}
-                aria-pressed={autoScanKulit}
-                className={[
-                  "inline-flex min-h-[34px] items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors cursor-pointer",
-                  autoScanKulit
-                    ? "bg-sky-500/25 border border-sky-400/50 text-sky-200"
-                    : "bg-[#18151E]/90 border border-white/15 text-white/75 hover:bg-[#18151E]",
-                ].join(" ")}
-              >
-                <ScanFace className="h-3.5 w-3.5" aria-hidden="true" />
-                <span>
-                  {autoScanKulit ? "Auto-Scan Kulit: ON" : "Auto-Scan Kulit"}
-                </span>
-              </button>
-
-              {autoScanKulit && (
-                <button
-                  type="button"
-                  data-testid="btn-scan-ulang-kulit"
-                  onClick={() => handleScanUlangKulit(true)}
-                  className="inline-flex min-h-[34px] items-center gap-1 rounded-lg bg-[#18151E]/90 border border-sky-400/40 px-2.5 py-1.5 text-xs font-semibold text-sky-200 hover:bg-sky-950/60 cursor-pointer"
-                >
-                  <RefreshCw className="h-3 w-3" aria-hidden="true" />
-                  <span>Scan Ulang</span>
-                </button>
-              )}
-
-              {(tahapAktif === 0 || tahapAktif === 2) && (
-                <button
-                  type="button"
-                  onClick={() => setModeTapJerawat((p) => !p)}
-                  aria-pressed={modeTapJerawat}
-                  className={[
-                    "inline-flex min-h-[34px] items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors cursor-pointer",
-                    modeTapJerawat
-                      ? "bg-emerald-500 text-[#062E22]"
-                      : "bg-[#18151E]/90 border border-white/15 text-white/90 hover:bg-[#18151E]",
-                  ].join(" ")}
-                >
-                  <Hand className="h-3.5 w-3.5" aria-hidden="true" />
-                  <span>
-                    {modeTapJerawat ? "Tap Jerawat: ON" : "Tap Jerawat"}
-                  </span>
-                </button>
-              )}
-
-              {modeTapJerawat && (tahapAktif === 0 || tahapAktif === 2) && (
-                <button
-                  type="button"
-                  onClick={() =>
-                    setTipeTapManual((t) =>
-                      t === "kemerahan" ? "gelap" : "kemerahan"
-                    )
-                  }
-                  className={[
-                    "inline-flex min-h-[34px] items-center gap-1 rounded-lg px-2.5 py-1.5 text-xs font-semibold border cursor-pointer",
-                    tipeTapManual === "gelap"
-                      ? "bg-orange-500/25 border-orange-400/60 text-orange-200"
-                      : "bg-emerald-500/25 border-emerald-400/60 text-emerald-200",
-                  ].join(" ")}
-                >
-                  <span>
-                    {tipeTapManual === "gelap"
-                      ? "Tipe Tap: Bekas Luka/Gelap (Oranye)"
-                      : "Tipe Tap: Merah/Jerawat (Hijau)"}
-                  </span>
-                </button>
-              )}
-
-              {titikJerawatKustom.length > 0 && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setTitikJerawatKustom([]);
-                    setHasilAutoScan(null);
-                    tampilkanNotifikasi("Titik kelainan kulit dihapus");
-                  }}
-                  className="inline-flex min-h-[34px] items-center gap-1 rounded-lg bg-[#18151E]/90 border border-rose-400/40 px-2.5 py-1.5 text-xs font-semibold text-rose-200 hover:bg-rose-950/60 cursor-pointer"
-                >
-                  <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
-                  <span>Hapus Titik ({titikJerawatKustom.length})</span>
-                </button>
-              )}
-            </div>
 
             {/* Info kecil penurunan resolusi otomatis bila HP lambat (FR-42) */}
             {resolusiRendah && (
@@ -1916,7 +1764,7 @@ function ArStudioInner({
                 data-testid="petunjuk-wajah-hilang"
                 className="absolute bottom-14 left-0 right-0 z-20 mx-auto flex max-w-sm justify-center px-4"
               >
-                <div className="flex items-center gap-2.5 rounded-[14px] bg-amber-600 px-4 py-2.5 text-xs font-semibold text-white shadow-lg">
+                <div className="flex items-center gap-2.5 rounded-xl border border-amber-400/60 bg-amber-950 px-4 py-2.5 text-sm font-semibold text-amber-100 shadow-lg">
                   <AlertTriangle className="h-4 w-4 shrink-0" />
                   <span>Arahkan wajah ke kamera dan cari cahaya terang</span>
                 </div>
@@ -1968,6 +1816,124 @@ function ArStudioInner({
               </div>
             )}
           </div>
+          <div
+            className="flex shrink-0 flex-wrap items-center gap-1.5 border-t border-white/10 bg-[#15121B] px-3 py-1.5"
+          >
+            <button
+              type="button"
+              onPointerDown={() => setTahanWajahAsli(true)}
+              onPointerUp={() => setTahanWajahAsli(false)}
+              onPointerLeave={() => setTahanWajahAsli(false)}
+              onPointerCancel={() => setTahanWajahAsli(false)}
+                onKeyDown={(event) => {
+                  if (event.key === " " || event.key === "Enter") {
+                    event.preventDefault();
+                    setTahanWajahAsli(true);
+                  }
+                }}
+                onKeyUp={() => setTahanWajahAsli(false)}
+                onBlur={() => setTahanWajahAsli(false)}
+              className={[
+                "inline-flex min-h-[44px] items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors cursor-pointer",
+                tahanWajahAsli
+                  ? "bg-rose-600 text-white"
+                  : "bg-[#18151E]/90 border border-white/15 text-white/90 hover:bg-[#18151E]",
+              ].join(" ")}
+            >
+              <Eye className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>
+                {tahanWajahAsli ? "Menampilkan Wajah Asli" : "Tahan: Asli"}
+              </span>
+            </button>
+
+            <button
+              type="button"
+              data-testid="btn-auto-scan-kulit"
+              onClick={handleToggleAutoScanKulit}
+              aria-pressed={autoScanKulit}
+              className={[
+                "inline-flex min-h-[44px] items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors cursor-pointer",
+                autoScanKulit
+                  ? "bg-sky-500/25 border border-sky-400/50 text-sky-200"
+                  : "bg-[#18151E]/90 border border-white/15 text-white/75 hover:bg-[#18151E]",
+              ].join(" ")}
+            >
+              <ScanFace className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>
+                {autoScanKulit ? "Auto-Scan Kulit: ON" : "Auto-Scan Kulit"}
+              </span>
+            </button>
+
+            {autoScanKulit && (
+              <button
+                type="button"
+                data-testid="btn-scan-ulang-kulit"
+                onClick={() => handleScanUlangKulit(true)}
+                className="inline-flex min-h-[44px] items-center gap-1 rounded-lg bg-[#18151E]/90 border border-sky-400/40 px-2.5 py-1.5 text-xs font-semibold text-sky-200 hover:bg-sky-950/60 cursor-pointer"
+              >
+                <RefreshCw className="h-3 w-3" aria-hidden="true" />
+                <span>Scan Ulang</span>
+              </button>
+            )}
+
+            {(tahapAktif === 0 || tahapAktif === 2) && (
+              <button
+                type="button"
+                onClick={() => setModeTapJerawat((p) => !p)}
+                aria-pressed={modeTapJerawat}
+                className={[
+                  "inline-flex min-h-[44px] items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors cursor-pointer",
+                  modeTapJerawat
+                    ? "bg-emerald-500 text-[#062E22]"
+                    : "bg-[#18151E]/90 border border-white/15 text-white/90 hover:bg-[#18151E]",
+                ].join(" ")}
+              >
+                <Hand className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>
+                  {modeTapJerawat ? "Tap Jerawat: ON" : "Tap Jerawat"}
+                </span>
+              </button>
+            )}
+
+            {modeTapJerawat && (tahapAktif === 0 || tahapAktif === 2) && (
+              <button
+                type="button"
+                onClick={() =>
+                  setTipeTapManual((t) =>
+                    t === "kemerahan" ? "gelap" : "kemerahan"
+                  )
+                }
+                className={[
+                  "inline-flex min-h-[44px] items-center gap-1 rounded-lg px-2.5 py-1.5 text-xs font-semibold border cursor-pointer",
+                  tipeTapManual === "gelap"
+                    ? "bg-orange-500/25 border-orange-400/60 text-orange-200"
+                    : "bg-emerald-500/25 border-emerald-400/60 text-emerald-200",
+                ].join(" ")}
+              >
+                <span>
+                  {tipeTapManual === "gelap"
+                    ? "Area gelap / oranye"
+                    : "Tipe Tap: Merah/Jerawat (Hijau)"}
+                </span>
+              </button>
+            )}
+
+            {titikJerawatKustom.length > 0 && (
+              <button
+                type="button"
+                onClick={() => {
+                  setTitikJerawatKustom([]);
+                  setHasilAutoScan(null);
+                  tampilkanNotifikasi("Titik kelainan kulit dihapus");
+                }}
+                className="inline-flex min-h-[44px] items-center gap-1 rounded-lg bg-[#18151E]/90 border border-rose-400/40 px-2.5 py-1.5 text-xs font-semibold text-rose-200 hover:bg-rose-950/60 cursor-pointer"
+              >
+                <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>Hapus Titik ({titikJerawatKustom.length})</span>
+              </button>
+            )}
+          </div>
+
         </div>
 
         {/* ====================================================================
@@ -1979,7 +1945,7 @@ function ArStudioInner({
           onTouchEnd={handleTouchEndSheet}
           className={[
             "relative z-30 w-full rounded-t-[22px] border-t border-white/15 bg-[#18151E] shadow-[0_-8px_28px_rgba(0,0,0,0.45)] transition-all duration-200",
-            panelKecil ? "max-h-[168px]" : "max-h-[55dvh]",
+            panelKecil ? "max-h-[168px]" : "max-h-[38dvh]",
             "overflow-y-auto px-4 pt-2 pb-4 md:contents",
           ].join(" ")}
         >
@@ -1993,9 +1959,9 @@ function ArStudioInner({
                   ? "Tampilkan semua kontrol"
                   : "Kecilkan panel kontrol"
               }
-              className="flex h-5 w-20 items-center justify-center cursor-pointer"
+              className="flex h-11 w-full items-center justify-center gap-2 rounded-lg text-xs font-semibold text-white/85 hover:bg-white/10"
             >
-              <span className="h-1.5 w-11 rounded-full bg-white/25" />
+              <span>{panelKecil ? "Tampilkan kontrol" : "Kecilkan kontrol"}</span>
             </button>
           </div>
 
@@ -2025,7 +1991,7 @@ function ArStudioInner({
                       onClick={() => handlePilihTahap(t.indeks)}
                       aria-pressed={aktif}
                       className={[
-                        "flex shrink-0 items-center gap-2 rounded-xl px-2.5 py-2 text-left text-xs transition-all cursor-pointer",
+                        "flex min-h-11 shrink-0 items-center gap-2 rounded-xl px-2.5 py-2 text-left text-xs transition-all cursor-pointer",
                         aktif
                           ? "border border-rose-500 bg-rose-500/20 text-white font-bold shadow-xs"
                           : "border border-white/10 bg-white/[0.03] text-white/75 hover:bg-white/[0.08]",
@@ -2118,7 +2084,7 @@ function ArStudioInner({
                           />
                           <span>
                             Deteksi: {hasilAutoScan.jumlahKemerahan} merah,{" "}
-                            {hasilAutoScan.jumlahGelap} bekas luka/gelap
+                            {hasilAutoScan.jumlahGelap} area gelap
                           </span>
                         </span>
                         <span className="font-mono text-[10px] text-sky-300/80">
@@ -2207,7 +2173,7 @@ function ArStudioInner({
                             onClick={() => handlePilihJangkar(item.kode)}
                             aria-pressed={aktif}
                             className={[
-                              "min-h-[34px] rounded-lg px-3 py-1 text-xs font-semibold transition-colors cursor-pointer",
+                              "min-h-[44px] rounded-lg px-3 py-1 text-xs font-semibold transition-colors cursor-pointer",
                               aktif
                                 ? "bg-rose-600 text-white"
                                 : "border border-white/15 bg-white/[0.04] text-white/85 hover:border-rose-400/50 hover:bg-white/[0.08]",
@@ -2419,7 +2385,7 @@ function ArStudioInner({
                 type="button"
                 disabled={sedangAmbilFoto}
                 onClick={handleAmbilFoto}
-                className="inline-flex min-h-[48px] w-full items-center justify-center gap-2 rounded-xl bg-[#B4536A] px-5 py-3 text-base font-bold text-white hover:bg-[#9E4459] active:scale-[0.99] disabled:opacity-50 transition-colors cursor-pointer"
+                className="inline-flex min-h-[48px] w-full items-center justify-center gap-2 rounded-xl bg-utama px-5 py-3 text-base font-bold text-white hover:bg-utama-gelap active:scale-[0.99] disabled:opacity-50 transition-colors cursor-pointer"
               >
                 <Camera className="h-5 w-5" aria-hidden="true" />
                 <span>Ambil Foto</span>

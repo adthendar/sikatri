@@ -1,8 +1,9 @@
 import React from "react";
 import { unstable_cache } from "next/cache";
+import { connection } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { MateriClient, type MateriItem } from "./MateriClient";
-import type { KontenMateriJson } from "@/lib/konten-types";
+import { bacaKontenMateri } from "@/lib/konten-materi";
 
 const getDaftarMateri = unstable_cache(
   async (): Promise<MateriItem[]> => {
@@ -13,7 +14,6 @@ const getDaftarMateri = unstable_cache(
         id: true,
         urutan: true,
         judul: true,
-        geniallyUrl: true,
         ringkasan: true,
         estimasiMenit: true,
         kontenJson: true,
@@ -21,14 +21,15 @@ const getDaftarMateri = unstable_cache(
     });
     return rows.map((r) => ({
       ...r,
-      kontenJson: (r.kontenJson as KontenMateriJson | null) ?? null,
+      kontenJson: bacaKontenMateri(r.kontenJson),
     }));
   },
-  ["daftar-materi-aktif-v2"],
-  { revalidate: 300 }
+  ["daftar-materi-aktif-v4"],
+  { revalidate: 300, tags: ["materi-aktif"] }
 );
 
 export default async function MateriPage() {
+  await connection();
   const daftarMateri = await getDaftarMateri();
   return <MateriClient daftarMateri={daftarMateri} />;
 }

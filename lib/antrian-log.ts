@@ -11,6 +11,7 @@
  * menerima event `online` maupun saat aplikasi dimuat dalam keadaan online.
  */
 
+import { kepalaPermintaanPeserta, kunciPenyimpananPeserta } from "@/lib/cakupan-peserta";
 import { sinkronkanAntrianProgres } from "@/lib/progres-lokal";
 
 export const KEY_ANTRIAN_PROGRES = "sal_antrian_progres";
@@ -27,11 +28,11 @@ export interface ItemLogUmum {
 }
 
 interface ItemSesiArOffline {
-  idLokal?: string;
+  idLokal: string;
   sesiId?: string | null;
   mulaiAt?: string;
   durasiDetik: number;
-  rataFps: number;
+  rataFps: number | null;
   jumlahFoto: number;
   perangkat?: string;
   sikatriIdAwal?: string | null;
@@ -39,12 +40,12 @@ interface ItemSesiArOffline {
   events?: Array<Record<string, unknown>>;
 }
 
-let sedangSinkron = false;
+const sedangSinkron = new Set<string>();
 
-function bacaJsonArray<T>(key: string): T[] {
+function bacaJsonArray<T>(pesertaId: string, key: string): T[] {
   if (typeof window === "undefined") return [];
   try {
-    const raw = window.localStorage.getItem(key);
+    const raw = window.localStorage.getItem(kunciPenyimpananPeserta(pesertaId, key));
     if (!raw) return [];
     const parsed = JSON.parse(raw);
     return Array.isArray(parsed) ? (parsed as T[]) : [];
@@ -53,13 +54,13 @@ function bacaJsonArray<T>(key: string): T[] {
   }
 }
 
-function tulisJsonArray<T>(key: string, items: T[]): void {
+function tulisJsonArray<T>(pesertaId: string, key: string, items: T[]): void {
   if (typeof window === "undefined") return;
   try {
     if (items.length === 0) {
-      window.localStorage.removeItem(key);
+      window.localStorage.removeItem(kunciPenyimpananPeserta(pesertaId, key));
     } else {
-      window.localStorage.setItem(key, JSON.stringify(items.slice(-50)));
+      window.localStorage.setItem(kunciPenyimpananPeserta(pesertaId, key), JSON.stringify(items.slice(-50)));
     }
   } catch {
     // Abaikan jika penyimpanan lokal penuh
@@ -70,6 +71,7 @@ function tulisJsonArray<T>(key: string, items: T[]): void {
  * Mengirim log ke server atau menaruhnya di antrean lokal bila sedang offline / gagal jaringan.
  */
 export async function kirimAtauAntreLog(
+  pesertaId: string,
   url: string,
   method: "POST" | "PATCH" | "PUT",
   body: Record<string, unknown>
@@ -77,7 +79,7 @@ export async function kirimAtauAntreLog(
   if (typeof window === "undefined") return false;
 
   const antrekan = () => {
-    const daftar = bacaJsonArray<ItemLogUmum>(KEY_ANTRIAN_UMUM);
+    const daftar = bacaJsonArray<ItemLogUmum>(pesertaId, KEY_ANTRIAN_UMUM);
     daftar.push({
       id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
       url,
@@ -85,7 +87,7 @@ export async function kirimAtauAntreLog(
       body,
       createdAt: new Date().toISOString(),
     });
-    tulisJsonArray(KEY_ANTRIAN_UMUM, daftar);
+    tulisJsonArray(pesertaId, KEY_ANTRIAN_UMUM, daftar);
   };
 
   if (!navigator.onLine) {
@@ -96,7 +98,7 @@ export async function kirimAtauAntreLog(
   try {
     const res = await fetch(url, {
       method,
-      headers: { "Content-Type": "application/json" },
+      headers: kepalaPermintaanPeserta(pesertaId, { "Content-Type": "application/json" }),
       body: JSON.stringify(body),
     });
     if (!res.ok) {
@@ -113,8 +115,8 @@ export async function kirimAtauAntreLog(
   }
 }
 
-async function sinkronkanAntrianArPadaKey(key: string): Promise<number> {
-  const daftar = bacaJsonArray<ItemSesiArOffline>(key);
+async function sinkronkanAntrianArPadaKey(pesertaId: string, key: string): Promise<number> {
+  const daftar = bacaJsonArray<ItemSesiArOffline>(pesertaId, key);
   if (daftar.length === 0) return 0;
 
   const sisa: ItemSesiArOffline[] = [];
@@ -126,9 +128,10 @@ async function sinkronkanAntrianArPadaKey(key: string): Promise<number> {
       if (!targetSesiId) {
         const resMulai = await fetch("/api/ar/sesi", {
           method: "POST",
-          headers: { "Content-Type": "application/json" },
+          headers: kepalaPermintaanPeserta(pesertaId, { "Content-Type": "application/json" }),
           body: JSON.stringify({
             action: "mulai",
+            idLokal: item.idLokal,
             perangkat: item.perangkat ?? "Browser",
             sikatriId: item.sikatriIdAwal ?? null,
             jangkar: item.jangkarAwal ?? null,
@@ -147,7 +150,7 @@ async function sinkronkanAntrianArPadaKey(key: string): Promise<number> {
       if (targetSesiId) {
         const resSelesai = await fetch("/api/ar/sesi", {
           method: "PATCH",
-          headers: { "Content-Type": "application/json" },
+          headers: kepalaPermintaanPeserta(pesertaId, { "Content-Type": "application/json" }),
           body: JSON.stringify({
             sesiId: targetSesiId,
             durasiDetik: item.durasiDetik,
@@ -170,12 +173,15 @@ async function sinkronkanAntrianArPadaKey(key: string): Promise<number> {
     }
   }
 
-  tulisJsonArray(key, sisa);
+  const sudahDiperiksa = new Set(daftar.map(({ idLokal }) => idLokal));
+  const tambahan = bacaJsonArray<ItemSesiArOffline>(pesertaId, key)
+    .filter(({ idLokal }) => !sudahDiperiksa.has(idLokal));
+  tulisJsonArray(pesertaId, key, [...sisa, ...tambahan]);
   return terkirim;
 }
 
-async function sinkronkanAntrianUmum(): Promise<number> {
-  const daftar = bacaJsonArray<ItemLogUmum>(KEY_ANTRIAN_UMUM);
+async function sinkronkanAntrianUmum(pesertaId: string): Promise<number> {
+  const daftar = bacaJsonArray<ItemLogUmum>(pesertaId, KEY_ANTRIAN_UMUM);
   if (daftar.length === 0) return 0;
 
   const sisa: ItemLogUmum[] = [];
@@ -185,12 +191,12 @@ async function sinkronkanAntrianUmum(): Promise<number> {
     try {
       const res = await fetch(item.url, {
         method: item.method,
-        headers: { "Content-Type": "application/json" },
+        headers: kepalaPermintaanPeserta(pesertaId, { "Content-Type": "application/json" }),
         body: JSON.stringify(item.body),
       });
       if (res.ok) {
         terkirim += 1;
-      } else if (res.status >= 500 || res.status === 401) {
+      } else if (res.status >= 500 || [401, 403, 409].includes(res.status)) {
         sisa.push(item);
       }
     } catch {
@@ -198,20 +204,23 @@ async function sinkronkanAntrianUmum(): Promise<number> {
     }
   }
 
-  tulisJsonArray(KEY_ANTRIAN_UMUM, sisa);
+  const sudahDiperiksa = new Set(daftar.map(({ id }) => id));
+  const tambahan = bacaJsonArray<ItemLogUmum>(pesertaId, KEY_ANTRIAN_UMUM)
+    .filter(({ id }) => !sudahDiperiksa.has(id));
+  tulisJsonArray(pesertaId, KEY_ANTRIAN_UMUM, [...sisa, ...tambahan]);
   return terkirim;
 }
 
 /**
  * Menghitung jumlah total item log/progres yang masih menunggu sinkronisasi offline.
  */
-export function hitungTotalAntrianOffline(): number {
+export function hitungTotalAntrianOffline(pesertaId: string): number {
   if (typeof window === "undefined") return 0;
   return (
-    bacaJsonArray(KEY_ANTRIAN_PROGRES).length +
-    bacaJsonArray(KEY_ANTRIAN_AR_UTAMA).length +
-    bacaJsonArray(KEY_ANTRIAN_AR_ALIAS).length +
-    bacaJsonArray(KEY_ANTRIAN_UMUM).length
+    bacaJsonArray(pesertaId, KEY_ANTRIAN_PROGRES).length +
+    bacaJsonArray(pesertaId, KEY_ANTRIAN_AR_UTAMA).length +
+    bacaJsonArray(pesertaId, KEY_ANTRIAN_AR_ALIAS).length +
+    bacaJsonArray(pesertaId, KEY_ANTRIAN_UMUM).length
   );
 }
 
@@ -219,22 +228,22 @@ export function hitungTotalAntrianOffline(): number {
  * Mengirim semua antrean offline (progres materi/langkah/tes, sesi AR, dan log umum).
  * Aman dipanggil berulang kali karena dilindungi kunci `sedangSinkron`.
  */
-export async function sinkronkanSemuaAntrianOffline(): Promise<number> {
-  if (typeof window === "undefined" || !navigator.onLine || sedangSinkron) {
+export async function sinkronkanSemuaAntrianOffline(pesertaId: string): Promise<number> {
+  if (typeof window === "undefined" || !navigator.onLine || sedangSinkron.has(pesertaId)) {
     return 0;
   }
 
-  sedangSinkron = true;
+  sedangSinkron.add(pesertaId);
   try {
     const [jmlProgres, jmlArUtama, jmlArAlias, jmlUmum] = await Promise.all([
-      sinkronkanAntrianProgres(),
-      sinkronkanAntrianArPadaKey(KEY_ANTRIAN_AR_UTAMA),
-      sinkronkanAntrianArPadaKey(KEY_ANTRIAN_AR_ALIAS),
-      sinkronkanAntrianUmum(),
+      sinkronkanAntrianProgres(pesertaId),
+      sinkronkanAntrianArPadaKey(pesertaId, KEY_ANTRIAN_AR_UTAMA),
+      sinkronkanAntrianArPadaKey(pesertaId, KEY_ANTRIAN_AR_ALIAS),
+      sinkronkanAntrianUmum(pesertaId),
     ]);
     return jmlProgres + jmlArUtama + jmlArAlias + jmlUmum;
   } finally {
-    sedangSinkron = false;
+    sedangSinkron.delete(pesertaId);
   }
 }
 
@@ -243,13 +252,18 @@ export async function sinkronkanSemuaAntrianOffline(): Promise<number> {
  * Mengembalikan fungsi cleanup untuk dipakai di `useEffect`.
  */
 export function daftarSinkronisasiOtomatis(
+  pesertaId: string,
   onTerkirim?: (jumlah: number) => void
 ): () => void {
   if (typeof window === "undefined") return () => {};
 
+  let aktif = true;
   const jalankan = async () => {
-    const jumlah = await sinkronkanSemuaAntrianOffline();
-    if (jumlah > 0 && onTerkirim) {
+    const sinkronkan = () => sinkronkanSemuaAntrianOffline(pesertaId);
+    const jumlah = navigator.locks
+      ? await navigator.locks.request(kunciPenyimpananPeserta(pesertaId, "sinkron"), sinkronkan)
+      : await sinkronkan();
+    if (aktif && jumlah > 0 && onTerkirim) {
       onTerkirim(jumlah);
     }
   };
@@ -258,6 +272,7 @@ export function daftarSinkronisasiOtomatis(
   window.addEventListener("online", jalankan);
 
   return () => {
+    aktif = false;
     window.removeEventListener("online", jalankan);
   };
 }

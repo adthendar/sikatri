@@ -86,7 +86,7 @@ export const DAFTAR_TAHAP_SIKATRI: InfoTahapSikatri[] = [
     judul: "Identifikasi Kelainan Kulit Wajah",
     instruksi: "Tahap 0: Kenali kelainan kulit",
     deskripsiTeknis:
-      "Auto-Scan mendeteksi titik kemerahan/jerawat serta bekas luka/flek gelap (termasuk area dahi atas), dark circle bawah mata, dan garis senyum (smile line dari cuping hidung ke sudut bibir).",
+      "Amati simulasi jerawat di pipi dan dagu, bekas jerawat, flek, dark circle, dan garis senyum dari cuping hidung ke sudut bibir.",
     warnaAksen: "#FB7185",
     jangkarDefault: "PIPI_KIRI",
   },
@@ -109,7 +109,7 @@ export const DAFTAR_TAHAP_SIKATRI: InfoTahapSikatri[] = [
     instruksi:
       "Tahap 2: Korektor. Hijau untuk kemerahan, oranye untuk area gelap",
     deskripsiTeknis:
-      "Korektor hijau menetralkan jerawat kemerahan, sedangkan korektor oranye/peach menetralkan bekas luka gelap di dahi/pipi, dark circle bawah mata, dan lipatan smile line.",
+      "Korektor hijau menetralkan jerawat kemerahan, sedangkan korektor oranye/peach menetralkan bekas jerawat dan flek gelap di dahi/pipi, dark circle bawah mata, dan lipatan smile line.",
     warnaAksen: "#34D399",
     jangkarDefault: "PIPI_KIRI",
   },
@@ -120,7 +120,7 @@ export const DAFTAR_TAHAP_SIKATRI: InfoTahapSikatri[] = [
     judul: "Perataan Foundation ke Seluruh Wajah",
     instruksi: "Tahap 3: Foundation. Ratakan sampai tersamar",
     deskripsiTeknis:
-      "Foundation kuning langsat semi-transparan dengan WebGL skin smoothing diratakan dengan teknik tap/stippling hingga korektor hijau/oranye dan bekas luka tersamar halus.",
+      "Foundation kuning langsat semi-transparan dengan WebGL skin smoothing diratakan dengan teknik tap/stippling hingga korektor hijau/oranye dan noda tersamar halus.",
     warnaAksen: "#FBBF24",
     jangkarDefault: "PIPI_KANAN",
   },
@@ -142,7 +142,7 @@ export const DAFTAR_TAHAP_SIKATRI: InfoTahapSikatri[] = [
     judul: "Highlight Penonjolan Struktur Wajah",
     instruksi: "Tahap 5: Highlight. Dahi, tulang hidung, bawah mata",
     deskripsiTeknis:
-      "Highlight champagne pada tengah dahi, garis lurus tengah batang hidung + titik ujung hidung (teknik tanda seru), segitiga terbalik bawah mata, dan puncak tulang pipi.",
+      "Baurkan highlight champagne tipis pada tengah dahi, tulang hidung, dan bawah kedua mata.",
     warnaAksen: "#FACC15",
     jangkarDefault: "DAHI",
   },
@@ -234,6 +234,7 @@ export const TITIK_JERAWAT_BAWAAN: Array<{
   offsetX: number;
   offsetY: number;
   radiusFaktor: number; // proporsi dari lebarWajah
+  tipe?: TitikJerawatKustom['tipe'];
   label: string;
 }> = [
   {
@@ -248,6 +249,7 @@ export const TITIK_JERAWAT_BAWAAN: Array<{
     offsetX: 0.018,
     offsetY: 0.01,
     radiusFaktor: 0.035,
+    tipe: "gelap",
     label: "Bekas Jerawat Pipi Kiri",
   },
   {
@@ -269,6 +271,7 @@ export const TITIK_JERAWAT_BAWAAN: Array<{
     offsetX: -0.018,
     offsetY: 0.012,
     radiusFaktor: 0.034,
+    tipe: "gelap",
     label: "Bekas Jerawat Pipi Kanan",
   },
   {

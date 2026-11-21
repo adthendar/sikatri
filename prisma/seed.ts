@@ -1,17 +1,4 @@
-/**
- * Seed data produksi Sikatri AR Lab — Rias Wajah Sikatri (Korektif Kelainan Kulit Wajah).
- * Idempoten dan aman dijalankan berulang kali.
- * - Memastikan akun Supabase Auth instruktur + upsert tabel instruktur
- * - Memastikan bucket publik Storage "sikatri"
- * - Seed 1 angkatan SKKNI S.96KEC01.032.2 (UPT BLK Jember)
- * - Seed 4 preset korektif (korektor-hijau, korektor-oranye, shading-kontur, highlight-glow)
- *   serta membersihkan data lama non-korektif secara aman
- * - Seed 3 modul materi interaktif Rias Wajah Sikatri Korektif (Tahap 0–7) dengan 3 kuis cepat per modul
- * - Seed 8 langkah praktik yang cocok 1-ke-1 dengan Tahap 0 sampai Tahap 7 di AR Studio
- * - Seed 4 evaluasi bawaan (Pretest 8 soal, Posttest 8 soal, Angket X1 & Efikasi Diri)
- * - Seed 16 peserta (JBR-TK-01..16) + 1 akun demo validator (DEMO-01) beserta aktivitas kelas realistis
- *   (JBR-TK-16 dijaga bersih untuk pengujian lockout 5x gagal login E2E)
- */
+/** Menyiapkan konten bawaan dan akun instruktur. --demo menambah data contoh pada database tanpa angkatan. */
 import { PrismaClient, Jangkar, JenisTes, TipeEventAR, Prisma } from "@prisma/client";
 import { createClient } from "@supabase/supabase-js";
 import bcrypt from "bcryptjs";
@@ -32,10 +19,10 @@ if (!process.env.DATABASE_URL && typeof process.loadEnvFile === "function") {
 const prisma = new PrismaClient();
 
 const INSTRUKTUR_EMAIL = "instruktur@sikatri.id";
-const INSTRUKTUR_PASSWORD = process.env.SEED_INSTRUKTUR_PASSWORD ?? "password";
+const INSTRUKTUR_PASSWORD = process.env.SEED_INSTRUKTUR_PASSWORD;
 const INSTRUKTUR_NAMA = "Kharisma Hermawati, S.Pd.";
 
-const ANGKATAN_NAMA = "Rias Wajah Angkatan 1 Tahun 2027";
+const ANGKATAN_NAMA = "Demo Sikatri";
 const ANGKATAN_KEJURUAN = "Tata Kecantikan";
 const ANGKATAN_LOKASI = "UPT BLK Jember";
 const ANGKATAN_KODE_UNIT = "S.96KEC01.032.2";
@@ -1204,16 +1191,11 @@ async function ensureSupabaseAuthAndStorage(): Promise<string> {
 
   if (existingUser) {
     authUserId = existingUser.id;
-    const { error: updateErr } = await supabase.auth.admin.updateUserById(authUserId, {
-      password: INSTRUKTUR_PASSWORD,
-      email_confirm: true,
-      user_metadata: { nama: INSTRUKTUR_NAMA, peran: "instruktur" },
-    });
-    if (updateErr) {
-      throw new Error(`Gagal memperbarui user instruktur: ${updateErr.message}`);
-    }
     console.log(`[Auth] User instruktur siap (${INSTRUKTUR_EMAIL}, id=${authUserId})`);
   } else {
+    if (!INSTRUKTUR_PASSWORD || INSTRUKTUR_PASSWORD.length < 12) {
+      throw new Error("Untuk instruktur baru, isi SEED_INSTRUKTUR_PASSWORD minimal 12 karakter.");
+    }
     const { data: created, error: createErr } = await supabase.auth.admin.createUser({
       email: INSTRUKTUR_EMAIL,
       password: INSTRUKTUR_PASSWORD,
@@ -1244,23 +1226,16 @@ async function ensureSupabaseAuthAndStorage(): Promise<string> {
     }
     console.log("[Storage] Bucket publik 'sikatri' berhasil dibuat.");
   } else {
-    if (!existingBucket.public) {
-      await supabase.storage.updateBucket("sikatri", { public: true });
-    }
-    console.log("[Storage] Bucket publik 'sikatri' tersedia.");
+    console.log("[Storage] Bucket 'sikatri' tersedia.");
   }
 
   return authUserId;
 }
 
-async function main() {
-  console.log("Memulai seeding data Rias Wajah Sikatri (Korektif 8 Tahap)...");
-
-  // 1. Supabase Auth & Storage
+async function siapkanInstruktur() {
   const authUserId = await ensureSupabaseAuthAndStorage();
 
-  // 2. Upsert Instruktur
-  const instruktur = await prisma.instruktur.upsert({
+  return prisma.instruktur.upsert({
     where: { email: INSTRUKTUR_EMAIL },
     update: {
       authUserId,
@@ -1272,43 +1247,23 @@ async function main() {
       nama: INSTRUKTUR_NAMA,
     },
   });
-  console.log(`[DB] Instruktur siap: ${instruktur.nama}`);
+}
 
-  // 3. Upsert Angkatan dengan judul unit Rias Wajah Sikatri Korektif
-  let angkatan = await prisma.angkatan.findFirst({
-    where: {
-      nama: ANGKATAN_NAMA,
-      instrukturId: instruktur.id,
-    },
-  });
-
-  if (angkatan) {
-    angkatan = await prisma.angkatan.update({
-      where: { id: angkatan.id },
-      data: {
-        kejuruan: ANGKATAN_KEJURUAN,
-        lokasi: ANGKATAN_LOKASI,
-        kodeUnit: ANGKATAN_KODE_UNIT,
-        judulUnit: ANGKATAN_JUDUL_UNIT,
-        tanggalMulai: new Date("2027-02-01"),
-        tanggalSelesai: new Date("2027-03-15"),
-      },
-    });
-  } else {
-    angkatan = await prisma.angkatan.create({
-      data: {
-        nama: ANGKATAN_NAMA,
-        kejuruan: ANGKATAN_KEJURUAN,
-        lokasi: ANGKATAN_LOKASI,
-        kodeUnit: ANGKATAN_KODE_UNIT,
-        judulUnit: ANGKATAN_JUDUL_UNIT,
-        tanggalMulai: new Date("2027-02-01"),
-        tanggalSelesai: new Date("2027-03-15"),
-        instrukturId: instruktur.id,
-      },
-    });
+async function main() {
+  const fixtureMode = process.argv.includes("--demo");
+  const contentOnly = process.argv.includes("--content-only");
+  if (fixtureMode && contentOnly) {
+    throw new Error("Pilih --demo atau --content-only.");
   }
-  console.log(`[DB] Angkatan siap: ${angkatan.nama} (${angkatan.kodeUnit} - ${angkatan.judulUnit})`);
+  if (fixtureMode && process.env.SIKATRI_ALLOW_DEMO_SEED !== "true") {
+    throw new Error("Seed demo memerlukan SIKATRI_ALLOW_DEMO_SEED=true pada database demo terpisah.");
+  }
+  if (fixtureMode) await pastikanBelumAdaAngkatan(prisma);
+
+  console.log("Memulai seeding data Rias Wajah Sikatri (Korektif 8 Tahap)...");
+
+  const instruktur = contentOnly ? null : await siapkanInstruktur();
+  if (instruktur) console.log(`[DB] Instruktur siap: ${instruktur.nama}`);
 
   // 4. Upsert 4 Preset Korektif Rias Wajah Sikatri
   const daftarPreset: Array<{
@@ -1357,14 +1312,7 @@ async function main() {
   for (const s of daftarPreset) {
     const record = await prisma.jenisSikatri.upsert({
       where: { slug: s.slug },
-      update: {
-        nama: s.nama,
-        gambarUrl: s.gambarUrl,
-        jangkarDefault: s.jangkarDefault,
-        skalaDefault: s.skalaDefault,
-        urutan: s.urutan,
-        aktif: true,
-      },
+      update: {},
       create: {
         slug: s.slug,
         nama: s.nama,
@@ -1378,29 +1326,7 @@ async function main() {
     sikatriBySlug[s.slug] = record.id;
   }
 
-  // Migrasi & bersihkan preset lama (sayat-pendek, sayat-panjang, jahitan, luka-bakar)
-  const legacyMapping: Record<string, string> = {
-    "sayat-pendek": "korektor-hijau",
-    "sayat-panjang": "korektor-oranye",
-    jahitan: "shading-kontur",
-    "luka-bakar": "highlight-glow",
-  };
-  for (const [oldSlug, newSlug] of Object.entries(legacyMapping)) {
-    const oldRec = await prisma.jenisSikatri.findUnique({ where: { slug: oldSlug } });
-    if (oldRec) {
-      const replacementId = sikatriBySlug[newSlug];
-      await prisma.eventAR.updateMany({
-        where: { sikatriId: oldRec.id },
-        data: { sikatriId: replacementId },
-      });
-      await prisma.langkahPraktik.updateMany({
-        where: { sikatriId: oldRec.id },
-        data: { sikatriId: replacementId },
-      });
-      await prisma.jenisSikatri.delete({ where: { id: oldRec.id } });
-    }
-  }
-  console.log("[DB] 4 preset korektif sikatri siap (preset lama dibersihkan).");
+  console.log("[DB] Preset korektif siap.");
 
   // 5. Upsert 3 Modul Materi Interaktif Korektif
   const materiRecords: Array<{ id: string; urutan: number }> = [];
@@ -1416,7 +1342,7 @@ async function main() {
     };
 
     const rec = existing
-      ? await prisma.materi.update({ where: { id: existing.id }, data: dataPayload })
+      ? existing
       : await prisma.materi.create({ data: { urutan: m.urutan, ...dataPayload } });
     materiRecords.push({ id: rec.id, urutan: rec.urutan });
   }
@@ -1437,7 +1363,7 @@ async function main() {
     };
 
     const rec = existing
-      ? await prisma.langkahPraktik.update({ where: { id: existing.id }, data: dataPayload })
+      ? existing
       : await prisma.langkahPraktik.create({ data: { urutan: l.urutan, ...dataPayload } });
     langkahRecords.push({ id: rec.id, urutan: rec.urutan });
   }
@@ -1493,14 +1419,7 @@ async function main() {
   for (const t of daftarTes) {
     await prisma.tautanTes.upsert({
       where: { jenis: t.jenis },
-      update: {
-        judul: t.judul,
-        deskripsi: t.deskripsi,
-        durasiMenit: t.durasiMenit,
-        url: t.url,
-        soalJson: t.soalJson as Prisma.InputJsonValue,
-        aktif: true,
-      },
+      update: {},
       create: {
         jenis: t.jenis,
         judul: t.judul,
@@ -1514,7 +1433,50 @@ async function main() {
   }
   console.log("[DB] 4 instrumen evaluasi & angket korektif siap.");
 
-  // 8. Upsert 17 Peserta + Aktivitas Kelas Realistis
+  if (!fixtureMode) {
+    console.log("Konten bawaan siap. Buat angkatan baru dari menu Instruktur.");
+    return;
+  }
+  if (!instruktur) throw new Error("Instruktur diperlukan untuk data demo.");
+
+  const kodeAksesHash = await Promise.all(PROFIL_KELAS.map((profil) => bcrypt.hash(profil.kodeAkses, 10)));
+  await prisma.$transaction(async (db) => {
+    await db.$executeRaw`LOCK TABLE angkatan IN SHARE ROW EXCLUSIVE MODE`;
+    await pastikanBelumAdaAngkatan(db);
+    await isiDemo(db, instruktur.id, materiRecords, langkahRecords, sikatriBySlug, kodeAksesHash);
+  }, { timeout: 60_000 });
+
+  console.log("[DB] Angkatan demo dan 17 akun peserta contoh siap.");
+}
+
+async function pastikanBelumAdaAngkatan(db: Prisma.TransactionClient) {
+  const sudahAda = await db.angkatan.findFirst({ select: { id: true } });
+  if (sudahAda) throw new Error("Seed demo memerlukan database tanpa angkatan.");
+}
+
+async function isiDemo(
+  db: Prisma.TransactionClient,
+  instrukturId: string,
+  materiRecords: { id: string }[],
+  langkahRecords: { id: string }[],
+  sikatriBySlug: Record<string, string>,
+  kodeAksesHash: string[],
+) {
+  const angkatan = await db.angkatan.create({
+    data: {
+      nama: ANGKATAN_NAMA,
+      kejuruan: ANGKATAN_KEJURUAN,
+      lokasi: ANGKATAN_LOKASI,
+      kodeUnit: ANGKATAN_KODE_UNIT,
+      judulUnit: ANGKATAN_JUDUL_UNIT,
+      demo: true,
+      tanggalMulai: new Date("2027-02-01"),
+      tanggalSelesai: new Date("2027-03-15"),
+      instrukturId,
+    },
+  });
+
+  // Data latihan untuk lingkungan demo
   const now = Date.now();
   const catatanLangkahDefault = [
     "Lima titik kelainan kulit (jerawat pipi, flek tulang pipi, dark circle, smile line) sudah dipetakan di bawah lampu terang.",
@@ -1529,7 +1491,6 @@ async function main() {
 
   for (let profilIdx = 0; profilIdx < PROFIL_KELAS.length; profilIdx++) {
     const profil = PROFIL_KELAS[profilIdx];
-    const hash = await bcrypt.hash(profil.kodeAkses, 10);
     const waktuLogin = profil.aktif
       ? new Date(now - profil.hariLaluLogin * 86400 * 1000 - 3600 * 1000)
       : null;
@@ -1537,22 +1498,11 @@ async function main() {
       ? new Date(now - (profil.hariLaluLogin + 5) * 86400 * 1000)
       : null;
 
-    const peserta = await prisma.peserta.upsert({
-      where: { kodePeserta: profil.kodePeserta },
-      update: {
-        angkatanId: angkatan.id,
-        kodeAksesHash: hash,
-        namaPanggilan: profil.namaPanggilan,
-        gagalLogin: 0,
-        terkunciSampai: null,
-        ...(profil.aktif
-          ? { persetujuanAt: waktuSetuju, lastLoginAt: waktuLogin }
-          : { persetujuanAt: null, lastLoginAt: null }),
-      },
-      create: {
+    const peserta = await db.peserta.create({
+      data: {
         angkatanId: angkatan.id,
         kodePeserta: profil.kodePeserta,
-        kodeAksesHash: hash,
+        kodeAksesHash: kodeAksesHash[profilIdx],
         namaPanggilan: profil.namaPanggilan,
         persetujuanAt: waktuSetuju,
         lastLoginAt: waktuLogin,
@@ -1569,7 +1519,7 @@ async function main() {
       if (!mRec) continue;
       const skor = profil.kuisMateriSkor[i] ?? 100;
       const bukaAt = new Date(now - (4 - i) * 86400 * 1000);
-      await prisma.progresMateri.upsert({
+      await db.progresMateri.upsert({
         where: {
           pesertaId_materiId: { pesertaId: peserta.id, materiId: mRec.id },
         },
@@ -1594,7 +1544,7 @@ async function main() {
     for (let i = 0; i < profil.langkahCount; i++) {
       const lRec = langkahRecords[i];
       if (!lRec) continue;
-      await prisma.progresLangkah.upsert({
+      await db.progresLangkah.upsert({
         where: {
           pesertaId_langkahId: { pesertaId: peserta.id, langkahId: lRec.id },
         },
@@ -1620,7 +1570,7 @@ async function main() {
         profilIdx
       );
       const tglPre = new Date(now - 5 * 86400 * 1000);
-      await prisma.statusTes.upsert({
+      await db.statusTes.upsert({
         where: {
           pesertaId_jenis: { pesertaId: peserta.id, jenis: JenisTes.PRETEST },
         },
@@ -1655,7 +1605,7 @@ async function main() {
       const tglPost = new Date(
         now - Math.max(0, profil.hariLaluLogin) * 86400 * 1000 - 1800 * 1000
       );
-      await prisma.statusTes.upsert({
+      await db.statusTes.upsert({
         where: {
           pesertaId_jenis: { pesertaId: peserta.id, jenis: JenisTes.POSTTEST },
         },
@@ -1682,7 +1632,7 @@ async function main() {
     if (profil.likertLD) {
       const { jawaban, nilai } = buatJawabanAngket(ANGKET_LITERASI_DIGITAL, profil.likertLD);
       const tglLD = new Date(now - 4 * 86400 * 1000);
-      await prisma.statusTes.upsert({
+      await db.statusTes.upsert({
         where: {
           pesertaId_jenis: {
             pesertaId: peserta.id,
@@ -1710,7 +1660,7 @@ async function main() {
     if (profil.likertED) {
       const { jawaban, nilai } = buatJawabanAngket(ANGKET_EFIKASI_DIRI, profil.likertED);
       const tglED = new Date(now - 2 * 86400 * 1000);
-      await prisma.statusTes.upsert({
+      await db.statusTes.upsert({
         where: {
           pesertaId_jenis: {
             pesertaId: peserta.id,
@@ -1736,7 +1686,7 @@ async function main() {
     }
 
     // 8d. Sesi AR & Event AR (idempoten)
-    const existingSesiCount = await prisma.sesiAR.count({
+    const existingSesiCount = await db.sesiAR.count({
       where: { pesertaId: peserta.id },
     });
 
@@ -1746,7 +1696,7 @@ async function main() {
         const mulaiAt = new Date(now - (3 - sIdx) * 86400 * 1000);
         const selesaiAt = new Date(mulaiAt.getTime() + sItem.durasiDetik * 1000);
 
-        const sesi = await prisma.sesiAR.create({
+        const sesi = await db.sesiAR.create({
           data: {
             pesertaId: peserta.id,
             mulaiAt,
@@ -1807,21 +1757,16 @@ async function main() {
           jangkar: sItem.jangkar,
         });
 
-        await prisma.eventAR.createMany({ data: eventsData });
+        await db.eventAR.createMany({ data: eventsData });
       }
     }
   }
-
-  console.log(
-    "[DB] 17 akun peserta (JBR-TK-01..15 aktif, JBR-TK-16 bersih untuk uji lockout, DEMO-01 parsial) siap."
-  );
-  console.log("Seeding Rias Wajah Sikatri (Korektif 8 Tahap) selesai tanpa galat.");
 }
 
 main()
   .catch((err) => {
     console.error("Gagal menjalankan seed:", err);
-    process.exit(1);
+    process.exitCode = 1;
   })
   .finally(async () => {
     await prisma.$disconnect();

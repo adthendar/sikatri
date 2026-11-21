@@ -1,51 +1,12 @@
 import { NextResponse } from "next/server";
-import { Jangkar, JenisTes, Prisma } from "@prisma/client";
+import { Jangkar } from "@prisma/client";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { getInstrukturSession, uploadSikatriImage } from "@/lib/supabase-server";
 
-const optionalUrlSchema = z
-  .string()
-  .trim()
-  .max(500)
-  .refine(
-    (val) => val === "" || /^https?:\/\/.+/.test(val),
-    "URL harus berupa tautan http/https atau dikosongkan"
-  );
-
 const materiCreateSchema = z.object({
   tipe: z.literal("materi"),
-  urutan: z.coerce.number().int().min(1).max(999),
   judul: z.string().trim().min(1, "Judul materi wajib diisi").max(200),
-  ringkasan: z.string().trim().max(1000).default(""),
-  estimasiMenit: z.coerce.number().int().min(1).max(180).default(15),
-  geniallyUrl: optionalUrlSchema.default(""),
-  kontenJson: z.unknown().nullable().optional(),
-  aktif: z.coerce.boolean().default(true),
-});
-
-const materiUpdateSchema = z.object({
-  tipe: z.literal("materi"),
-  id: z.string().uuid("ID materi tidak valid"),
-  urutan: z.coerce.number().int().min(1).max(999).optional(),
-  judul: z.string().trim().min(1).max(200).optional(),
-  ringkasan: z.string().trim().max(1000).optional(),
-  estimasiMenit: z.coerce.number().int().min(1).max(180).optional(),
-  geniallyUrl: optionalUrlSchema.optional(),
-  kontenJson: z.unknown().nullable().optional(),
-  aktif: z.coerce.boolean().optional(),
-});
-
-const tautanTesSchema = z.object({
-  tipe: z.literal("tautan_tes"),
-  id: z.string().uuid().optional(),
-  jenis: z.nativeEnum(JenisTes),
-  judul: z.string().trim().max(200).optional(),
-  deskripsi: z.string().trim().max(1000).optional(),
-  durasiMenit: z.coerce.number().int().min(1).max(180).optional(),
-  url: optionalUrlSchema.default(""),
-  soalJson: z.unknown().nullable().optional(),
-  aktif: z.coerce.boolean().default(true),
 });
 
 const sikatriCreateSchema = z.object({
@@ -108,7 +69,7 @@ const langkahUpdateSchema = z.object({
 });
 
 const deleteSchema = z.object({
-  tipe: z.enum(["materi", "jenis_sikatri", "langkah_praktik", "tautan_tes"]),
+  tipe: z.enum(["jenis_sikatri", "langkah_praktik"]),
   id: z.string().uuid("ID konten tidak valid"),
 });
 
@@ -204,74 +165,14 @@ export async function POST(request: Request) {
           { status: 400 }
         );
       }
-      const created = await prisma.materi.create({
-        data: {
-          urutan: parsed.data.urutan,
-          judul: parsed.data.judul,
-          ringkasan: parsed.data.ringkasan,
-          estimasiMenit: parsed.data.estimasiMenit,
-          geniallyUrl: parsed.data.geniallyUrl,
-          ...(parsed.data.kontenJson !== undefined
-            ? {
-                kontenJson:
-                  parsed.data.kontenJson === null
-                    ? Prisma.JsonNull
-                    : (parsed.data.kontenJson as Prisma.InputJsonValue),
-              }
-            : {}),
-          aktif: parsed.data.aktif,
-        },
+      const created = await prisma.$transaction(async (tx) => {
+        await tx.$executeRaw`LOCK TABLE materi IN SHARE ROW EXCLUSIVE MODE`;
+        const urutan = await tx.materi.aggregate({ _max: { urutan: true } });
+        return tx.materi.create({
+          data: { judul: parsed.data.judul, urutan: (urutan._max.urutan ?? 0) + 1, aktif: false },
+        });
       });
       return NextResponse.json({ ok: true, item: created }, { status: 201 });
-    }
-
-    if (tipe === "tautan_tes") {
-      const parsed = tautanTesSchema.safeParse(fields);
-      if (!parsed.success) {
-        return NextResponse.json(
-          { error: parsed.error.issues[0]?.message ?? "Data evaluasi tidak valid." },
-          { status: 400 }
-        );
-      }
-      const upserted = await prisma.tautanTes.upsert({
-        where: { jenis: parsed.data.jenis },
-        create: {
-          jenis: parsed.data.jenis,
-          judul: parsed.data.judul ?? "",
-          deskripsi: parsed.data.deskripsi ?? "",
-          durasiMenit: parsed.data.durasiMenit ?? 20,
-          url: parsed.data.url,
-          ...(parsed.data.soalJson !== undefined
-            ? {
-                soalJson:
-                  parsed.data.soalJson === null
-                    ? Prisma.JsonNull
-                    : (parsed.data.soalJson as Prisma.InputJsonValue),
-              }
-            : {}),
-          aktif: parsed.data.aktif,
-        },
-        update: {
-          ...(parsed.data.judul !== undefined ? { judul: parsed.data.judul } : {}),
-          ...(parsed.data.deskripsi !== undefined
-            ? { deskripsi: parsed.data.deskripsi }
-            : {}),
-          ...(parsed.data.durasiMenit !== undefined
-            ? { durasiMenit: parsed.data.durasiMenit }
-            : {}),
-          url: parsed.data.url,
-          ...(parsed.data.soalJson !== undefined
-            ? {
-                soalJson:
-                  parsed.data.soalJson === null
-                    ? Prisma.JsonNull
-                    : (parsed.data.soalJson as Prisma.InputJsonValue),
-              }
-            : {}),
-          aktif: parsed.data.aktif,
-        },
-      });
-      return NextResponse.json({ ok: true, item: upserted });
     }
 
     if (tipe === "jenis_sikatri") {
@@ -361,80 +262,8 @@ export async function PUT(request: Request) {
     const { fields, file } = await extractRequestPayload(request);
     const tipe = fields.tipe;
 
-    if (tipe === "materi") {
-      const parsed = materiUpdateSchema.safeParse(fields);
-      if (!parsed.success) {
-        return NextResponse.json(
-          { error: parsed.error.issues[0]?.message ?? "Data materi tidak valid." },
-          { status: 400 }
-        );
-      }
-      const { id, tipe: _tipe, kontenJson, ...rest } = parsed.data;
-      void _tipe;
-      const updated = await prisma.materi.update({
-        where: { id },
-        data: {
-          ...rest,
-          ...(kontenJson !== undefined
-            ? {
-                kontenJson:
-                  kontenJson === null
-                    ? Prisma.JsonNull
-                    : (kontenJson as Prisma.InputJsonValue),
-              }
-            : {}),
-        },
-      });
-      return NextResponse.json({ ok: true, item: updated });
-    }
-
-    if (tipe === "tautan_tes") {
-      const parsed = tautanTesSchema.safeParse(fields);
-      if (!parsed.success) {
-        return NextResponse.json(
-          { error: parsed.error.issues[0]?.message ?? "Data evaluasi tidak valid." },
-          { status: 400 }
-        );
-      }
-      const updated = await prisma.tautanTes.upsert({
-        where: { jenis: parsed.data.jenis },
-        create: {
-          jenis: parsed.data.jenis,
-          judul: parsed.data.judul ?? "",
-          deskripsi: parsed.data.deskripsi ?? "",
-          durasiMenit: parsed.data.durasiMenit ?? 20,
-          url: parsed.data.url,
-          ...(parsed.data.soalJson !== undefined
-            ? {
-                soalJson:
-                  parsed.data.soalJson === null
-                    ? Prisma.JsonNull
-                    : (parsed.data.soalJson as Prisma.InputJsonValue),
-              }
-            : {}),
-          aktif: parsed.data.aktif,
-        },
-        update: {
-          ...(parsed.data.judul !== undefined ? { judul: parsed.data.judul } : {}),
-          ...(parsed.data.deskripsi !== undefined
-            ? { deskripsi: parsed.data.deskripsi }
-            : {}),
-          ...(parsed.data.durasiMenit !== undefined
-            ? { durasiMenit: parsed.data.durasiMenit }
-            : {}),
-          url: parsed.data.url,
-          ...(parsed.data.soalJson !== undefined
-            ? {
-                soalJson:
-                  parsed.data.soalJson === null
-                    ? Prisma.JsonNull
-                    : (parsed.data.soalJson as Prisma.InputJsonValue),
-              }
-            : {}),
-          aktif: parsed.data.aktif,
-        },
-      });
-      return NextResponse.json({ ok: true, item: updated });
+    if (tipe === "materi" || tipe === "tautan_tes") {
+      return NextResponse.json({ error: "Simpan draf dan terbitkan dari editor konten." }, { status: 409 });
     }
 
     if (tipe === "jenis_sikatri") {
@@ -528,13 +357,9 @@ export async function DELETE(request: Request) {
 
     const { tipe, id } = parsed.data;
 
-    if (tipe === "materi") {
-      await prisma.materi.delete({ where: { id } });
-    } else if (tipe === "langkah_praktik") {
+    if (tipe === "langkah_praktik") {
       await prisma.langkahPraktik.delete({ where: { id } });
-    } else if (tipe === "tautan_tes") {
-      await prisma.tautanTes.delete({ where: { id } });
-    } else if (tipe === "jenis_sikatri") {
+    } else {
       await prisma.$transaction(async (tx) => {
         await tx.langkahPraktik.updateMany({
           where: { sikatriId: id },

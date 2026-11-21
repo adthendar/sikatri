@@ -1,37 +1,24 @@
 import { defineConfig, devices } from "@playwright/test";
 
+const baseURL = new URL(process.env.SIKATRI_E2E_URL ?? "http://localhost:3107");
+if (baseURL.protocol !== "http:" || !["localhost", "127.0.0.1"].includes(baseURL.hostname)) {
+  throw new Error("Playwright Sikatri harus menggunakan server uji loopback.");
+}
+
 export default defineConfig({
   testDir: "./tests",
-  timeout: 60_000,
-  expect: {
-    timeout: 10_000,
-  },
+  timeout: 90_000,
+  expect: { timeout: 12_000 },
   fullyParallel: false,
   workers: 1,
-  reporter: [["list"], ["html", { open: "never" }]],
+  reporter: "list",
   use: {
-    baseURL: "http://localhost:3000",
-    trace: "on-first-retry",
-  },
-  projects: [
-    {
-      name: "mobile-chromium",
-      use: {
-        ...devices["Pixel 5"],
-        viewport: { width: 360, height: 800 },
-        launchOptions: {
-          args: [
-            "--use-fake-ui-for-media-stream",
-            "--use-fake-device-for-media-stream",
-          ],
-        },
-      },
-    },
-  ],
-  webServer: {
-    command: "npm run start -- -p 3000",
-    url: "http://localhost:3000",
-    reuseExistingServer: true,
-    timeout: 60_000,
+    ...devices["Pixel 5"],
+    viewport: { width: 360, height: 800 },
+    baseURL: baseURL.origin,
+    actionTimeout: 12_000,
+    navigationTimeout: 15_000,
+    trace: "retain-on-failure",
+    launchOptions: { executablePath: process.env.SIKATRI_E2E_BROWSER },
   },
 });

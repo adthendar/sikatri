@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { prisma } from "@/lib/prisma";
+import { rekapInstruktur } from "@/lib/akses-instruktur";
 import { getInstrukturSession } from "@/lib/supabase-server";
 
 interface RekapPesertaRow {
@@ -22,6 +22,9 @@ interface RekapPesertaRow {
   skor_literasi_digital: number | null;
   skor_efikasi_diri: number | null;
   rata_kuis_materi: unknown;
+  nilai_praktik: number | null;
+  versi_rubrik_praktik: string | null;
+  praktik_dinilai_at: Date | null;
 }
 
 const CSV_HEADERS = [
@@ -44,6 +47,9 @@ const CSV_HEADERS = [
   "skor_literasi_digital",
   "skor_efikasi_diri",
   "rata_kuis_materi",
+  "nilai_praktik",
+  "versi_rubrik_praktik",
+  "praktik_dinilai_at",
 ] as const;
 
 function escapeCsvCell(value: string | number | boolean | null): string {
@@ -67,16 +73,10 @@ export async function GET(request: Request) {
     const url = new URL(request.url);
     const filterAngkatan = url.searchParams.get("angkatan")?.trim();
 
-    const rows = filterAngkatan
-      ? await prisma.$queryRaw<RekapPesertaRow[]>`
-          SELECT * FROM rekap_peserta
-          WHERE angkatan = ${filterAngkatan}
-          ORDER BY kode_peserta ASC
-        `
-      : await prisma.$queryRaw<RekapPesertaRow[]>`
-          SELECT * FROM rekap_peserta
-          ORDER BY kode_peserta ASC
-        `;
+    const rows = await rekapInstruktur<RekapPesertaRow>(session.instruktur.id, {
+      angkatanId: url.searchParams.get("angkatanId")?.trim(),
+      angkatan: filterAngkatan,
+    });
 
     const lines: string[] = [CSV_HEADERS.join(",")];
 
@@ -121,6 +121,9 @@ export async function GET(request: Request) {
             ? Number(row.rata_kuis_materi)
             : ""
         ),
+        escapeCsvCell(row.nilai_praktik),
+        escapeCsvCell(row.versi_rubrik_praktik),
+        escapeCsvCell(row.praktik_dinilai_at?.toISOString() ?? null),
       ];
       lines.push(cells.join(","));
     }

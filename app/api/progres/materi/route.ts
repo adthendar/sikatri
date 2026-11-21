@@ -1,6 +1,10 @@
+import { persetujuanBerlaku } from "@/lib/persetujuan";
 import { NextResponse } from "next/server";
 import { z } from "zod";
+import { bacaKontenMateri } from "@/lib/konten-materi";
 import { prisma } from "@/lib/prisma";
+import { simpanMutasiProgres } from "@/lib/mutasi-progres";
+import { permintaanSesuaiPeserta } from "@/lib/cakupan-peserta";
 import { getPesertaSession } from "@/lib/session";
 
 const materiProgresSchema = z.object({
@@ -9,11 +13,17 @@ const materiProgresSchema = z.object({
   selesai: z.boolean().optional(),
 });
 
-export async function GET() {
+export async function GET(request: Request) {
   try {
     const session = await getPesertaSession();
     if (!session) {
       return NextResponse.json({ error: "Tidak terautentikasi." }, { status: 401 });
+    }
+    if (!permintaanSesuaiPeserta(request, session.pesertaId)) {
+      return NextResponse.json({ error: "Akun peserta telah berganti." }, { status: 409 });
+    }
+    if (!persetujuanBerlaku(session)) {
+      return NextResponse.json({ error: "Persetujuan peserta diperlukan." }, { status: 403 });
     }
 
     const daftar = await prisma.progresMateri.findMany({
@@ -34,6 +44,18 @@ export async function POST(request: Request) {
     if (!session) {
       return NextResponse.json({ error: "Tidak terautentikasi." }, { status: 401 });
     }
+    if (!permintaanSesuaiPeserta(request, session.pesertaId)) {
+      return NextResponse.json({ error: "Akun peserta telah berganti." }, { status: 409 });
+    }
+    if (!persetujuanBerlaku(session)) {
+      return NextResponse.json({ error: "Persetujuan peserta diperlukan." }, { status: 403 });
+    }
+
+    const id = z.string().regex(/^[a-z0-9-]{1,80}$/i).nullable()
+      .safeParse(request.headers.get("x-sikatri-permintaan"));
+    if (!id.success) {
+      return NextResponse.json({ error: "ID pengiriman tidak valid." }, { status: 400 });
+    }
 
     const body = await request.json().catch(() => null);
     const parsed = materiProgresSchema.safeParse(body);
@@ -42,8 +64,8 @@ export async function POST(request: Request) {
     }
 
     const materi = await prisma.materi.findUnique({
-      where: { id: parsed.data.materiId },
-      select: { id: true },
+      where: { id: parsed.data.materiId, aktif: true },
+      select: { id: true, kontenJson: true },
     });
 
     if (!materi) {
@@ -54,30 +76,37 @@ export async function POST(request: Request) {
     const resolvedSelesai =
       selesai !== undefined ? selesai : skorKuis !== undefined && skorKuis !== null ? true : undefined;
 
+    const dibuka = skorKuis === undefined && selesai === undefined;
+    if (!dibuka && !bacaKontenMateri(materi.kontenJson)) {
+      return NextResponse.json({ error: "Isi modul sedang disiapkan." }, { status: 422 });
+    }
+
     const now = new Date();
-    const progres = await prisma.progresMateri.upsert({
-      where: {
-        pesertaId_materiId: {
+    const progres = await simpanMutasiProgres(session.pesertaId, "materi", id.data, (tx) =>
+      tx.progresMateri.upsert({
+        where: {
+          pesertaId_materiId: {
+            pesertaId: session.pesertaId,
+            materiId: materi.id,
+          },
+        },
+        create: {
           pesertaId: session.pesertaId,
           materiId: materi.id,
+          pertamaDibukaAt: now,
+          terakhirDibukaAt: now,
+          jumlahBuka: 1,
+          skorKuis: skorKuis ?? null,
+          selesai: resolvedSelesai ?? false,
         },
-      },
-      create: {
-        pesertaId: session.pesertaId,
-        materiId: materi.id,
-        pertamaDibukaAt: now,
-        terakhirDibukaAt: now,
-        jumlahBuka: 1,
-        skorKuis: skorKuis ?? null,
-        selesai: resolvedSelesai ?? false,
-      },
-      update: {
-        terakhirDibukaAt: now,
-        jumlahBuka: { increment: 1 },
-        ...(skorKuis !== undefined ? { skorKuis } : {}),
-        ...(resolvedSelesai !== undefined ? { selesai: resolvedSelesai } : {}),
-      },
-    });
+        update: {
+          terakhirDibukaAt: now,
+          ...(dibuka ? { jumlahBuka: { increment: 1 } } : {}),
+          ...(skorKuis !== undefined ? { skorKuis } : {}),
+          ...(resolvedSelesai ? { selesai: true } : {}),
+        },
+      }),
+    );
 
     return NextResponse.json({ ok: true, progres });
   } catch (error) {

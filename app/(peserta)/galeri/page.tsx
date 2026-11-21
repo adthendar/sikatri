@@ -1,5 +1,7 @@
 "use client";
 
+import { usePesertaId } from "@/components/ui/CakupanPeserta";
+
 import React, { useEffect, useState, useCallback } from "react";
 import Link from "next/link";
 import { Download, Trash2, X, Camera, AlertTriangle } from "lucide-react";
@@ -31,6 +33,7 @@ function formatTanggal(iso: string): string {
 }
 
 export default function GaleriPage() {
+  const pesertaId = usePesertaId();
   const { showToast } = useToast();
   const [daftarFoto, setDaftarFoto] = useState<FotoGaleri[]>([]);
   const [memuat, setMemuat] = useState(true);
@@ -40,26 +43,26 @@ export default function GaleriPage() {
   const muatFoto = useCallback(async () => {
     setMemuat(true);
     try {
-      const hasil = await ambilSemuaFotoGaleri();
+      const hasil = await ambilSemuaFotoGaleri(pesertaId);
       setDaftarFoto(hasil);
     } finally {
       setMemuat(false);
     }
-  }, []);
+  }, [pesertaId]);
 
   useEffect(() => {
     muatFoto();
   }, [muatFoto]);
 
   const handleHapusSatu = async (foto: FotoGaleri) => {
-    await hapusFotoGaleri(foto.id);
+    await hapusFotoGaleri(pesertaId, foto.id);
     setFotoTerpilih(null);
     setDaftarFoto((prev) => prev.filter((item) => item.id !== foto.id));
     showToast("Foto berhasil dihapus dari galeri", "info");
   };
 
   const handleHapusSemua = async () => {
-    await hapusSemuaFotoGaleri();
+    await hapusSemuaFotoGaleri(pesertaId);
     setDaftarFoto([]);
     setFotoTerpilih(null);
     setKonfirmasiHapusSemua(false);
@@ -112,17 +115,14 @@ export default function GaleriPage() {
             </div>
             <div>
               <p className="font-bold text-teks">
-                Belum ada foto? Coba AR dulu.
+                Galeri masih kosong
               </p>
               <p className="mt-1 text-sm text-teks-redup">
-                Foto hasil percobaan sikatri di AR Studio akan tersimpan otomatis
-                di sini sebagai acuan praktik.
+                Di Studio AR, pilih Ambil Foto. Hasilnya muncul di sini sebagai acuan praktik.
               </p>
             </div>
-            <Link href="/ar" className="block">
-              <Button type="button" variant="primary" fullWidth>
-                Buka AR Studio
-              </Button>
+            <Link href="/ar" className="flex min-h-12 items-center justify-center rounded-lg bg-utama px-4 py-2 font-semibold text-white hover:bg-utama-gelap">
+              Buka AR Studio
             </Link>
           </Card>
         ) : (

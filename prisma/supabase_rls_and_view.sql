@@ -2,18 +2,33 @@
 -- Jalankan setelah `prisma db push` atau `prisma migrate deploy`.
 
 -- ============================================================
--- 1. Kunci semua 12 tabel dengan Row Level Security (tanpa policy publik)
+-- 1. Kunci semua tabel dengan Row Level Security (tanpa policy publik)
 -- ============================================================
 alter table instruktur      enable row level security;
 alter table angkatan        enable row level security;
+alter table pengajar_angkatan enable row level security;
+revoke all on pengajar_angkatan from public, anon, authenticated;
 alter table peserta         enable row level security;
+alter table persetujuan_peserta enable row level security;
+revoke all on persetujuan_peserta from public, anon, authenticated;
 alter table materi          enable row level security;
 alter table jenis_sikatri   enable row level security;
 alter table langkah_praktik enable row level security;
 alter table tautan_tes      enable row level security;
+alter table instrumen_tes_angkatan enable row level security;
+revoke all on instrumen_tes_angkatan from public, anon, authenticated;
+alter table draf_konten enable row level security;
+alter table versi_konten enable row level security;
+revoke all on draf_konten, versi_konten from public, anon, authenticated;
+alter table mutasi_progres enable row level security;
+revoke all on mutasi_progres from public, anon, authenticated;
 alter table progres_materi  enable row level security;
 alter table progres_langkah enable row level security;
+alter table penilaian_praktik enable row level security;
+revoke all on penilaian_praktik from public, anon, authenticated;
 alter table status_tes      enable row level security;
+alter table koreksi_nilai_tes enable row level security;
+revoke all on koreksi_nilai_tes from public, anon, authenticated;
 alter table sesi_ar         enable row level security;
 alter table event_ar        enable row level security;
 
@@ -42,9 +57,17 @@ select
   (select t.nilai from status_tes t where t.peserta_id = p.id and t.jenis = 'POSTTEST') as nilai_posttest,
   (select t.nilai from status_tes t where t.peserta_id = p.id and t.jenis = 'ANGKET_LITERASI_DIGITAL') as skor_literasi_digital,
   (select t.nilai from status_tes t where t.peserta_id = p.id and t.jenis = 'ANGKET_EFIKASI_DIRI') as skor_efikasi_diri,
-  (select round(avg(pm.skor_kuis)::numeric, 1) from progres_materi pm where pm.peserta_id = p.id and pm.skor_kuis is not null) as rata_kuis_materi
+  (select round(avg(pm.skor_kuis)::numeric, 1) from progres_materi pm where pm.peserta_id = p.id and pm.skor_kuis is not null) as rata_kuis_materi,
+  praktik.nilai as nilai_praktik,
+  praktik.versi_rubrik as versi_rubrik_praktik,
+  praktik.dinilai_at as praktik_dinilai_at
 from peserta p
-join angkatan a on a.id = p.angkatan_id;
+join angkatan a on a.id = p.angkatan_id
+left join lateral (
+  select pp.nilai, pp.versi_rubrik, pp.dinilai_at
+  from penilaian_praktik pp where pp.peserta_id = p.id
+  order by pp.revisi desc limit 1
+) praktik on true;
 
 -- View tidak boleh terbaca lewat API publik Supabase
 revoke all on rekap_peserta from public, anon, authenticated;

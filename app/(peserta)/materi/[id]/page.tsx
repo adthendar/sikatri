@@ -2,7 +2,7 @@ import React from "react";
 import { notFound } from "next/navigation";
 import { prisma } from "@/lib/prisma";
 import { MateriDetailClient } from "./MateriDetailClient";
-import type { KontenMateriJson } from "@/lib/konten-types";
+import { bacaKontenMateri } from "@/lib/konten-materi";
 
 export default async function MateriDetailPage({
   params,
@@ -13,12 +13,11 @@ export default async function MateriDetailPage({
 
   const materi = await prisma.materi
     .findUnique({
-      where: { id },
+      where: { id, aktif: true },
       select: {
         id: true,
         urutan: true,
         judul: true,
-        geniallyUrl: true,
         ringkasan: true,
         estimasiMenit: true,
         kontenJson: true,
@@ -34,7 +33,7 @@ export default async function MateriDetailPage({
     <MateriDetailClient
       materi={{
         ...materi,
-        kontenJson: (materi.kontenJson as KontenMateriJson | null) ?? null,
+        kontenJson: bacaKontenMateri(materi.kontenJson),
       }}
     />
   );

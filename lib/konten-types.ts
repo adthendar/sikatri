@@ -17,6 +17,7 @@ export interface BagianMateri {
   alatBahan: string[];
   tipsKlinis: string;
   sikatriSlug?: string;
+  contohGambar?: { url: string; alt: string };
 }
 
 export interface KuisCepatMateri {
@@ -68,4 +69,17 @@ export interface StatusTesServer {
   benar?: number | null;
   totalSoal?: number | null;
   jawabanJson?: Record<string, number> | null;
+  revisiNilai?: number;
+}
+
+export function evaluasiTercatat(
+  status: { selesaiAt?: Date | string | null; nilai?: number | null } | null | undefined
+) {
+  return status != null && (status.selesaiAt != null || status.nilai != null);
+}
+
+export interface PenilaianPraktikPeserta {
+  nilai: number;
+  catatan: string;
+  dinilaiAt: string;
 }

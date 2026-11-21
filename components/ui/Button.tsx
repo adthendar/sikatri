@@ -1,6 +1,7 @@
 "use client";
 
 import React from "react";
+import Link from "next/link";
 import { Loader2 } from "lucide-react";
 
 export type ButtonVariant = "primary" | "secondary" | "soft" | "ghost" | "danger";
@@ -34,6 +35,16 @@ const sizeClasses: Record<ButtonSize, string> = {
   lg: "min-h-[52px] px-6 py-3.5 text-base rounded-xl",
 };
 
+function kelasTombol(variant: ButtonVariant, size: ButtonSize, fullWidth: boolean, className: string) {
+  return [
+    "inline-flex items-center justify-center gap-2 font-semibold transition-all duration-150 cursor-pointer disabled:cursor-not-allowed focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-utama",
+    variantClasses[variant],
+    sizeClasses[size],
+    fullWidth ? "w-full" : "",
+    className,
+  ].filter(Boolean).join(" ");
+}
+
 export function Button({
   variant = "primary",
   size = "md",
@@ -51,15 +62,7 @@ export function Button({
     <button
       type={type}
       disabled={disabled || loading}
-      className={[
-        "inline-flex items-center justify-center gap-2 font-semibold transition-all duration-150 cursor-pointer disabled:cursor-not-allowed focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-utama",
-        variantClasses[variant],
-        sizeClasses[size],
-        fullWidth ? "w-full" : "",
-        className,
-      ]
-        .filter(Boolean)
-        .join(" ")}
+      className={kelasTombol(variant, size, fullWidth, className)}
       {...props}
     >
       {loading ? (
@@ -70,5 +73,27 @@ export function Button({
       <span>{children}</span>
       {!loading && rightIcon && <span className="shrink-0">{rightIcon}</span>}
     </button>
+  );
+}
+
+type ButtonLinkProps = React.ComponentProps<typeof Link> &
+  Pick<ButtonProps, "variant" | "size" | "fullWidth" | "leftIcon" | "rightIcon">;
+
+export function ButtonLink({
+  variant = "primary",
+  size = "md",
+  fullWidth = false,
+  leftIcon,
+  rightIcon,
+  className = "",
+  children,
+  ...props
+}: ButtonLinkProps) {
+  return (
+    <Link {...props} className={kelasTombol(variant, size, fullWidth, className)}>
+      {leftIcon && <span className="shrink-0">{leftIcon}</span>}
+      <span>{children}</span>
+      {rightIcon && <span className="shrink-0">{rightIcon}</span>}
+    </Link>
   );
 }

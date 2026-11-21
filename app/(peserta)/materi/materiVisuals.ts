@@ -17,7 +17,7 @@ export interface MateriStudioVisual {
   referenceUrl: string;
 }
 
-const VISUAL_BY_URUTAN: Record<number, MateriStudioVisual> = {
+export const VISUAL_BAB_STUDIO = {
   1: {
     urutan: 1,
     imageSrc: "/materi/before-after-bab1-primer.jpg",
@@ -62,10 +62,8 @@ const VISUAL_BY_URUTAN: Record<number, MateriStudioVisual> = {
     referenceSource: "MECCA Beauty",
     referenceUrl: "https://www.mecca.com/en-au/mecca-memo/",
   },
-};
+} satisfies Record<1 | 2 | 3, MateriStudioVisual>;
 
-export function getMateriStudioVisual(urutan: number): MateriStudioVisual {
-  if (urutan === 1) return VISUAL_BY_URUTAN[1];
-  if (urutan === 2) return VISUAL_BY_URUTAN[2];
-  return VISUAL_BY_URUTAN[3];
+export function getMateriStudioVisual(urutan: number): MateriStudioVisual | undefined {
+  if (urutan === 1 || urutan === 2 || urutan === 3) return VISUAL_BAB_STUDIO[urutan];
 }

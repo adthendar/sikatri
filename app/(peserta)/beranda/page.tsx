@@ -1,14 +1,17 @@
 import React from "react";
 import { unstable_cache } from "next/cache";
+import { connection } from "next/server";
+import { bacaKontenMateri } from "@/lib/konten-materi";
 import { prisma } from "@/lib/prisma";
+import { getPesertaSession } from "@/lib/session";
 import { BerandaClient } from "./BerandaClient";
 
 // FR-05: Cache ringkasan konten aktif selama 5 menit (300 detik)
 const getRingkasanKonten = unstable_cache(
   async () => {
-    const [totalMateri, totalLangkah, daftarSikatri, angkatan] =
+    const [materi, totalLangkah, daftarSikatri] =
       await Promise.all([
-        prisma.materi.count({ where: { aktif: true } }),
+        prisma.materi.findMany({ where: { aktif: true }, select: { id: true, kontenJson: true } }),
         prisma.langkahPraktik.count(),
         prisma.jenisSikatri.findMany({
           where: { aktif: true },
@@ -20,40 +23,35 @@ const getRingkasanKonten = unstable_cache(
             gambarUrl: true,
           },
         }),
-        prisma.angkatan.findFirst({
-          orderBy: { createdAt: "desc" },
-          select: {
-            kodeUnit: true,
-            judulUnit: true,
-          },
-        }),
       ]);
 
     return {
-      totalMateri,
+      materiTersedia: materi.filter(({ kontenJson }) => bacaKontenMateri(kontenJson)).map(({ id }) => id),
       totalLangkah,
       daftarSikatri,
-      kodeUnit: angkatan?.kodeUnit ?? "S.96KEC01.032.2",
-      judulUnit:
-        angkatan?.judulUnit ??
-        "Rias Wajah Sikatri (Korektif Kelainan Kulit Wajah)",
     };
   },
-  ["ringkasan-konten-beranda-v2"],
-  { revalidate: 300 }
+  ["ringkasan-konten-beranda-v5"],
+  { revalidate: 300, tags: ["materi-aktif"] }
 );
 
 export default async function BerandaPage() {
-  const { totalMateri, totalLangkah, daftarSikatri, kodeUnit, judulUnit } =
-    await getRingkasanKonten();
+  await connection();
+  const [ringkasan, angkatan] = await Promise.all([
+    getRingkasanKonten(),
+    getPesertaSession().then((session) =>
+      session && prisma.angkatan.findUnique({
+        where: { id: session.angkatanId },
+        select: { kodeUnit: true, judulUnit: true },
+      })
+    ),
+  ]);
 
   return (
     <BerandaClient
-      totalMateri={totalMateri}
-      totalLangkah={totalLangkah}
-      daftarSikatri={daftarSikatri}
-      kodeUnit={kodeUnit}
-      judulUnit={judulUnit}
+      {...ringkasan}
+      kodeUnit={angkatan?.kodeUnit}
+      judulUnit={angkatan?.judulUnit}
     />
   );
 }

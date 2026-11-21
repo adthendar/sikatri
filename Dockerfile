@@ -3,7 +3,7 @@
 # ============================================================
 # Stage 1: Install dependencies & generate Prisma Client
 # ============================================================
-FROM node:20-alpine AS deps
+FROM node:22-alpine AS deps
 RUN apk add --no-cache libc6-compat openssl
 WORKDIR /app
 
@@ -15,7 +15,7 @@ RUN npm ci && npx prisma generate
 # ============================================================
 # Stage 2: Build Next.js (Standalone) + Serwist PWA
 # ============================================================
-FROM node:20-alpine AS builder
+FROM node:22-alpine AS builder
 RUN apk add --no-cache libc6-compat openssl
 WORKDIR /app
 
@@ -37,7 +37,7 @@ RUN npx prisma generate && npm run build
 # ============================================================
 # Stage 3: Lean Production Runner (Non-root)
 # ============================================================
-FROM node:20-alpine AS runner
+FROM node:22-alpine AS runner
 RUN apk add --no-cache openssl wget
 WORKDIR /app
 

@@ -1,16 +1,16 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import { kepalaPermintaanPeserta } from "@/lib/cakupan-peserta";
+import { usePesertaId } from "@/components/ui/CakupanPeserta";
+
+import React, { useCallback, useEffect, useState } from "react";
 import {
   Info,
   ClipboardList,
   Monitor,
   Star,
   Check,
-  ExternalLink,
   ChevronLeft,
-  CheckCircle2,
-  AlertCircle,
   Clock,
   Award,
   ArrowRight,
@@ -20,11 +20,14 @@ import { Card } from "@/components/ui/Card";
 import { Button } from "@/components/ui/Button";
 import { useToast } from "@/components/ui/Toast";
 import {
-  bacaProgresLokal,
+  bacaTesMenungguSinkron,
+  EVENT_TES_TERSINKRON,
   gabungProgresLokal,
+  type DetailTesTersinkron,
   kirimAtauAntreProgres,
   tandaiTesLokal,
 } from "@/lib/progres-lokal";
+import { evaluasiTercatat } from "@/lib/konten-types";
 import type {
   JenisTesEnum,
   PernyataanAngket,
@@ -32,15 +35,16 @@ import type {
   StatusTesServer,
 } from "@/lib/konten-types";
 
+type SoalPeserta = Pick<SoalPilihanGanda, "id" | "pertanyaan" | "opsi" | "kompetensi">;
+
 export interface TautanTesItem {
   id: string;
   jenis: JenisTesEnum;
-  url: string;
   aktif: boolean;
   judul?: string;
   deskripsi?: string;
   durasiMenit?: number;
-  soalJson?: Array<SoalPilihanGanda | PernyataanAngket> | null;
+  soalJson?: Array<SoalPeserta | PernyataanAngket> | null;
 }
 
 const META_TES: Record<
@@ -99,46 +103,62 @@ function IkonTes({ jenis }: { jenis: JenisTesEnum }) {
   }
 }
 
-export function TesClient({ daftarTes }: { daftarTes: TautanTesItem[] }) {
+export function TesClient({
+  daftarTes,
+  statusAwal,
+}: {
+  daftarTes: TautanTesItem[];
+  statusAwal: StatusTesServer[];
+}) {
+  const pesertaId = usePesertaId();
   const { showToast } = useToast();
-  const [dibukaJenis, setDibukaJenis] = useState<string[]>([]);
+  const [dibukaJenis, setDibukaJenis] = useState<string[]>(() => statusAwal.map((status) => status.jenis));
   const [statusMap, setStatusMap] = useState<Record<string, StatusTesServer>>(
-    {}
+    () => Object.fromEntries(statusAwal.map((status) => [status.jenis, status]))
   );
   const [aktifTes, setAktifTes] = useState<TautanTesItem | null>(null);
   const [jawaban, setJawaban] = useState<Record<string, number>>({});
   const [menyimpan, setMenyimpan] = useState(false);
-  const [hasilSubmit, setHasilSubmit] = useState<{
-    nilai: number;
-    benar?: number | null;
-    totalSoal?: number | null;
-    jawaban: Record<string, number>;
-  } | null>(null);
+  const [tesMenunggu, setTesMenunggu] = useState<string[]>([]);
+  const [ulangAngket, setUlangAngket] = useState(false);
+  const menunggu = aktifTes ? tesMenunggu.includes(aktifTes.jenis) : false;
+  const statusAktif = aktifTes && statusMap[aktifTes.jenis];
+  const hasilSubmit = !ulangAngket && !menunggu && evaluasiTercatat(statusAktif) ? statusAktif : null;
+
+  const perbaruiHasilTes = useCallback(async (jenis: string[], signal?: AbortSignal) => {
+    const res = await fetch("/api/progres/tes", {
+      headers: kepalaPermintaanPeserta(pesertaId), cache: "no-store", signal,
+    });
+    if (!res.ok) throw new Error("Hasil tes belum dapat dimuat.");
+    const { status } = await res.json() as { status: StatusTesServer[] };
+    const hasil = status.filter((item) => jenis.includes(item.jenis));
+    if (signal?.aborted) return;
+    setStatusMap((prev) => ({ ...prev, ...Object.fromEntries(hasil.map((item) => [item.jenis, item])) }));
+    setTesMenunggu(bacaTesMenungguSinkron(pesertaId));
+  }, [pesertaId]);
 
   useEffect(() => {
-    setDibukaJenis(bacaProgresLokal().tesJenis);
+    setTesMenunggu(bacaTesMenungguSinkron(pesertaId));
+    const controller = new AbortController();
+    function sesudahSinkron(event: Event) {
+      const data = (event as CustomEvent<DetailTesTersinkron>).detail;
+      if (data.pesertaId === pesertaId) {
+        void perbaruiHasilTes(data.jenis, controller.signal).catch(() => {});
+      }
+    }
+    window.addEventListener(EVENT_TES_TERSINKRON, sesudahSinkron);
+    return () => {
+      controller.abort();
+      window.removeEventListener(EVENT_TES_TERSINKRON, sesudahSinkron);
+    };
+  }, [pesertaId, perbaruiHasilTes]);
 
-    fetch("/api/konten")
-      .then((res) => (res.ok ? res.json() : null))
-      .then(
-        (
-          data: { progres?: { tes?: StatusTesServer[] } | null } | null
-        ) => {
-          if (data?.progres?.tes) {
-            const map: Record<string, StatusTesServer> = {};
-            for (const t of data.progres.tes) {
-              map[t.jenis] = t;
-            }
-            setStatusMap(map);
-            const gabungan = gabungProgresLokal({
-              tesJenis: data.progres.tes.map((t) => t.jenis),
-            });
-            setDibukaJenis(gabungan.tesJenis);
-          }
-        }
-      )
-      .catch(() => {});
-  }, []);
+  useEffect(() => {
+    const gabungan = gabungProgresLokal(pesertaId, {
+      tesJenis: statusAwal.map((status) => status.jenis),
+    });
+    setDibukaJenis(gabungan.tesJenis);
+  }, [pesertaId, statusAwal]);
 
   const urutTes = [...daftarTes].sort(
     (a, b) => META_TES[a.jenis].urutan - META_TES[b.jenis].urutan
@@ -151,31 +171,23 @@ export function TesClient({ daftarTes }: { daftarTes: TautanTesItem[] }) {
   );
 
   const bukaRunner = (tes: TautanTesItem) => {
-    const updated = tandaiTesLokal(tes.jenis);
+    const statusLama = statusMap[tes.jenis];
+    const sudah = evaluasiTercatat(statusLama);
+    setAktifTes(tes);
+    setJawaban(sudah ? statusLama?.jawabanJson ?? {} : {});
+    setUlangAngket(false);
+    if (sudah || tesMenunggu.includes(tes.jenis)) return;
+
+    const updated = tandaiTesLokal(pesertaId, tes.jenis);
     setDibukaJenis(updated.tesJenis);
-    kirimAtauAntreProgres("/api/progres/tes", { jenis: tes.jenis }).catch(
+    kirimAtauAntreProgres(pesertaId, "/api/progres/tes", { jenis: tes.jenis }).catch(
       () => {}
     );
-
-    const statusLama = statusMap[tes.jenis];
-    setAktifTes(tes);
-    if (statusLama?.selesaiAt && statusLama.nilai != null) {
-      setJawaban(statusLama.jawabanJson ?? {});
-      setHasilSubmit({
-        nilai: statusLama.nilai,
-        benar: statusLama.benar,
-        totalSoal: statusLama.totalSoal,
-        jawaban: statusLama.jawabanJson ?? {},
-      });
-    } else {
-      setJawaban({});
-      setHasilSubmit(null);
-    }
   };
 
   const handleKirimJawaban = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!aktifTes) return;
+    if (!aktifTes || hasilSubmit || menunggu || menyimpan) return;
     const soalList = aktifTes.soalJson ?? [];
     if (soalList.length === 0) return;
 
@@ -189,46 +201,43 @@ export function TesClient({ daftarTes }: { daftarTes: TautanTesItem[] }) {
     }
 
     setMenyimpan(true);
+    const body = { jenis: aktifTes.jenis, instrumenId: aktifTes.id, jawaban, selesai: true };
     try {
       const res = await fetch("/api/progres/tes", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          jenis: aktifTes.jenis,
-          jawaban,
-          selesai: true,
-        }),
-      });
+        headers: kepalaPermintaanPeserta(pesertaId, { "Content-Type": "application/json" }),
+        body: JSON.stringify(body),
+      }).catch(() => null);
+
+      if (!res) {
+        const terkirim = await kirimAtauAntreProgres(pesertaId, "/api/progres/tes", body);
+        if (terkirim) {
+          await perbaruiHasilTes([aktifTes.jenis]);
+        } else {
+          const antrean = bacaTesMenungguSinkron(pesertaId);
+          if (!antrean.includes(aktifTes.jenis)) throw new Error("Jawaban belum dapat disimpan di perangkat. Coba lagi saat online.");
+          setTesMenunggu(antrean);
+        }
+        setUlangAngket(false);
+        return;
+      }
 
       const data = (await res.json().catch(() => ({}))) as {
-        ok?: boolean;
         status?: StatusTesServer;
         error?: string;
       };
-
-      if (!res.ok) {
+      const statusBaru = data.status;
+      if (!res.ok || !statusBaru) {
         showToast(data.error || "Gagal menyimpan jawaban tes", "error");
         return;
       }
 
-      const statusBaru = data.status;
-      if (statusBaru) {
-        setStatusMap((prev) => ({ ...prev, [aktifTes.jenis]: statusBaru }));
-        setHasilSubmit({
-          nilai: statusBaru.nilai ?? 0,
-          benar: statusBaru.benar,
-          totalSoal: statusBaru.totalSoal,
-          jawaban,
-        });
-      }
+      setStatusMap((prev) => ({ ...prev, [aktifTes.jenis]: statusBaru }));
+      setUlangAngket(false);
+      setJawaban(statusBaru.jawabanJson ?? {});
       showToast("Jawaban berhasil disimpan dan dinilai", "success");
-    } catch {
-      await kirimAtauAntreProgres("/api/progres/tes", {
-        jenis: aktifTes.jenis,
-        jawaban,
-        selesai: true,
-      });
-      showToast("Tersimpan di antrean offline dan akan dikirim saat online", "info");
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : "Gagal menyimpan jawaban tes", "error");
     } finally {
       setMenyimpan(false);
     }
@@ -255,19 +264,28 @@ export function TesClient({ daftarTes }: { daftarTes: TautanTesItem[] }) {
             <button
               type="button"
               onClick={() => setAktifTes(null)}
-              className="inline-flex min-h-[40px] items-center gap-1 rounded-[10px] px-2 text-sm font-semibold text-teks-redup hover:bg-utama-muda/40 hover:text-teks cursor-pointer"
+              className="inline-flex min-h-[44px] items-center gap-1 rounded-[10px] px-2 text-sm font-semibold text-teks-redup hover:bg-utama-muda/40 hover:text-teks cursor-pointer"
             >
               <ChevronLeft className="h-4 w-4" aria-hidden="true" />
               <span>Kembali ke Daftar Evaluasi</span>
             </button>
 
-            <span className="inline-flex items-center gap-1.5 rounded-md border border-garis bg-permukaan px-2.5 py-1 text-xs font-semibold tabular-nums text-teks">
-              <Clock className="h-3.5 w-3.5 text-utama" aria-hidden="true" />
-              <span>
-                Terjawab {terjawab} dari {soalList.length}
+            {!hasilSubmit && !menunggu && (
+              <span className="inline-flex items-center gap-1.5 rounded-md border border-garis bg-permukaan px-2.5 py-1 text-xs font-semibold tabular-nums text-teks">
+                <Clock className="h-3.5 w-3.5 text-utama" aria-hidden="true" />
+                <span>
+                  Terjawab {terjawab} dari {soalList.length}
+                </span>
               </span>
-            </span>
+            )}
           </div>
+
+          {menunggu && (
+            <Card padding="lg" role="status" className="space-y-1 border-peringatan/30 bg-peringatan-muda">
+              <h2 className="font-judul text-xl font-bold text-teks">Menunggu sinkronisasi</h2>
+              <p className="text-sm text-teks-redup">Jawaban ada di perangkat ini. Nilai muncul setelah jawaban dikirim saat koneksi pulih.</p>
+            </Card>
+          )}
 
           {/* Kartu Ringkasan Hasil Bila Sudah Selesai */}
           {hasilSubmit && (
@@ -285,14 +303,17 @@ export function TesClient({ daftarTes }: { daftarTes: TautanTesItem[] }) {
                       Evaluasi Tercatat
                     </p>
                     <h2 className="font-judul text-xl font-bold text-teks">
-                      {isUjian
-                        ? `Nilai: ${Math.round(hasilSubmit.nilai)} / 100`
-                        : `Skor Indeks: ${Math.round(hasilSubmit.nilai)}%`}
+                      {hasilSubmit.nilai == null
+                        ? "Nilai belum tersedia"
+                        : isUjian
+                          ? `Nilai: ${Math.round(hasilSubmit.nilai)} / 100`
+                          : `Skor Indeks: ${Math.round(hasilSubmit.nilai)}%`}
                     </h2>
                     {isUjian &&
                       hasilSubmit.benar != null &&
                       hasilSubmit.totalSoal != null && (
                         <p className="text-xs text-teks-redup">
+                          {hasilSubmit.revisiNilai ? "Jawaban awal: " : ""}
                           Benar {hasilSubmit.benar} dari {hasilSubmit.totalSoal}{" "}
                           soal
                         </p>
@@ -300,30 +321,29 @@ export function TesClient({ daftarTes }: { daftarTes: TautanTesItem[] }) {
                   </div>
                 </div>
 
-                <Button
-                  type="button"
-                  variant="secondary"
-                  size="sm"
-                  onClick={() => {
-                    setHasilSubmit(null);
-                    setJawaban({});
-                  }}
-                >
-                  Kerjakan Ulang
-                </Button>
+                {!isUjian && soalList.length > 0 && (
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    size="sm"
+                    onClick={() => {
+                      setUlangAngket(true);
+                      setJawaban({});
+                    }}
+                  >
+                    Isi Ulang Angket
+                  </Button>
+                )}
               </div>
             </Card>
           )}
 
           {/* Form Butir Soal / Pernyataan Likert */}
           <form onSubmit={handleKirimJawaban} className="space-y-4">
-            {soalList.map((butir, idx) => {
+            {(menunggu || (isUjian && hasilSubmit) ? [] : soalList).map((butir, idx) => {
               if (isUjian) {
-                const soal = butir as SoalPilihanGanda;
+                const soal = butir as SoalPeserta;
                 const terpilih = jawaban[soal.id];
-                const benar = hasilSubmit
-                  ? terpilih === soal.kunciIndex
-                  : false;
 
                 return (
                   <Card key={soal.id} padding="md">
@@ -373,41 +393,6 @@ export function TesClient({ daftarTes }: { daftarTes: TautanTesItem[] }) {
                           );
                         })}
                       </div>
-
-                      {hasilSubmit && (
-                        <div
-                          className={[
-                            "flex items-start gap-2 rounded-[12px] p-3 text-xs leading-relaxed",
-                            benar
-                              ? "bg-sukses-muda text-sukses"
-                              : "bg-bahaya/10 text-bahaya",
-                          ].join(" ")}
-                        >
-                          {benar ? (
-                            <CheckCircle2
-                              className="h-4 w-4 shrink-0 mt-0.5"
-                              aria-hidden="true"
-                            />
-                          ) : (
-                            <AlertCircle
-                              className="h-4 w-4 shrink-0 mt-0.5"
-                              aria-hidden="true"
-                            />
-                          )}
-                          <div>
-                            <p className="font-bold">
-                              {benar
-                                ? "Jawaban benar."
-                                : `Kunci jawaban: ${soal.opsi[soal.kunciIndex]}`}
-                            </p>
-                            {soal.pembahasan && (
-                              <p className="mt-0.5 text-teks">
-                                {soal.pembahasan}
-                              </p>
-                            )}
-                          </div>
-                        </div>
-                      )}
                     </fieldset>
                   </Card>
                 );
@@ -415,7 +400,7 @@ export function TesClient({ daftarTes }: { daftarTes: TautanTesItem[] }) {
 
               // Pernyataan Angket Likert 1-5
               const item = butir as PernyataanAngket;
-              const terpilih = jawaban[item.id];
+              const terpilih = hasilSubmit?.jawabanJson?.[item.id] ?? jawaban[item.id];
 
               return (
                 <Card key={item.id} padding="md">
@@ -470,7 +455,7 @@ export function TesClient({ daftarTes }: { daftarTes: TautanTesItem[] }) {
               );
             })}
 
-            {!hasilSubmit && soalList.length > 0 && (
+            {!hasilSubmit && !menunggu && soalList.length > 0 && (
               <div className="pt-2">
                 <Button
                   type="submit"
@@ -534,8 +519,8 @@ export function TesClient({ daftarTes }: { daftarTes: TautanTesItem[] }) {
 
               {sebelumBelajar.map((tes) => {
                 const status = statusMap[tes.jenis];
-                const sudah =
-                  Boolean(status?.selesaiAt) || dibukaJenis.includes(tes.jenis);
+                const sudah = evaluasiTercatat(status);
+                const tertunda = tesMenunggu.includes(tes.jenis);
                 const punyaSoal = (tes.soalJson?.length ?? 0) > 0;
                 const judul = tes.judul || META_TES[tes.jenis].judulDefault;
 
@@ -565,13 +550,13 @@ export function TesClient({ daftarTes }: { daftarTes: TautanTesItem[] }) {
                                 : "bg-latar text-teks-redup",
                             ].join(" ")}
                           >
-                            {status?.nilai != null
+                            {tertunda ? "Menunggu sinkronisasi" : status?.nilai != null
                               ? META_TES[tes.jenis].tipe === "ujian"
                                 ? `Selesai · Nilai ${Math.round(status.nilai)}/100`
                                 : `Selesai · Skor ${Math.round(status.nilai)}%`
                               : sudah
-                                ? "Sudah dikerjakan"
-                                : "Belum dikerjakan"}
+                                ? "Selesai"
+                                : dibukaJenis.includes(tes.jenis) ? "Sudah dibuka" : "Belum dikerjakan"}
                           </span>
                           <span className="text-xs text-teks-redup">
                             {tes.soalJson?.length ?? 0} butir ·{" "}
@@ -582,36 +567,21 @@ export function TesClient({ daftarTes }: { daftarTes: TautanTesItem[] }) {
                     </div>
 
                     <div className="flex items-center justify-between gap-2 border-t border-garis/60 pt-2.5">
-                      {punyaSoal ? (
+                      {(tertunda || sudah || punyaSoal) && (
                         <Button
                           type="button"
-                          variant={status?.selesaiAt ? "soft" : "primary"}
+                          variant={tertunda || sudah ? "soft" : "primary"}
                           size="sm"
                           rightIcon={<ArrowRight className="h-4 w-4" />}
                           onClick={() => bukaRunner(tes)}
                         >
-                          {status?.selesaiAt
-                            ? "Lihat Hasil dan Pembahasan"
+                          {tertunda ? "Lihat status pengiriman" : sudah
+                            ? META_TES[tes.jenis].tipe === "ujian" ? "Lihat Nilai" : "Lihat Hasil"
                             : "Kerjakan Sekarang"}
                         </Button>
-                      ) : null}
+                      )}
 
-                      <a
-                        href={tes.url}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        onClick={() => {
-                          tandaiTesLokal(tes.jenis);
-                          kirimAtauAntreProgres("/api/progres/tes", {
-                            jenis: tes.jenis,
-                          }).catch(() => {});
-                        }}
-                        aria-label={`Buka ${judul} di tautan eksternal`}
-                        className="inline-flex min-h-[40px] items-center gap-1 rounded-[10px] px-2.5 text-xs font-semibold text-teks-redup hover:bg-latar hover:text-utama"
-                      >
-                        <span>Form Eksternal</span>
-                        <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
-                      </a>
+                      {!tertunda && !sudah && !punyaSoal && <p className="text-sm text-teks-redup">Soal sedang disiapkan oleh instruktur.</p>}
                     </div>
                   </Card>
                 );
@@ -628,8 +598,8 @@ export function TesClient({ daftarTes }: { daftarTes: TautanTesItem[] }) {
 
               {setelahPraktik.map((tes) => {
                 const status = statusMap[tes.jenis];
-                const sudah =
-                  Boolean(status?.selesaiAt) || dibukaJenis.includes(tes.jenis);
+                const sudah = evaluasiTercatat(status);
+                const tertunda = tesMenunggu.includes(tes.jenis);
                 const punyaSoal = (tes.soalJson?.length ?? 0) > 0;
                 const judul = tes.judul || META_TES[tes.jenis].judulDefault;
 
@@ -650,46 +620,30 @@ export function TesClient({ daftarTes }: { daftarTes: TautanTesItem[] }) {
                           </p>
                         )}
                         <p className="mt-2 inline-flex rounded-md bg-white/15 px-2.5 py-0.5 text-xs font-semibold text-white tabular-nums">
-                          {status?.nilai != null
+                          {tertunda ? "Menunggu sinkronisasi" : status?.nilai != null
                             ? `Selesai · Nilai ${Math.round(status.nilai)}/100`
                             : sudah
-                              ? "Sudah dibuka"
-                              : "Dibuka setelah praktik selesai"}
+                              ? "Selesai"
+                              : dibukaJenis.includes(tes.jenis) ? "Sudah dibuka" : "Belum dikerjakan"}
                         </p>
                       </div>
                     </div>
 
                     <div className="flex flex-wrap items-center justify-between gap-2 border-t border-white/20 pt-3">
-                      {punyaSoal && (
+                      {(tertunda || sudah || punyaSoal) && (
                         <button
                           type="button"
                           onClick={() => bukaRunner(tes)}
                           className="inline-flex min-h-[44px] items-center gap-2 rounded-lg bg-white px-4 text-sm font-bold text-utama hover:bg-utama-muda transition-colors cursor-pointer"
                         >
                           <span>
-                            {status?.selesaiAt
-                              ? "Lihat Nilai dan Pembahasan"
-                              : "Mulai Posttest"}
+                            {tertunda ? "Lihat status pengiriman" : sudah ? "Lihat Nilai" : "Mulai Posttest"}
                           </span>
                           <ArrowRight className="h-4 w-4" aria-hidden="true" />
                         </button>
                       )}
 
-                      <a
-                        href={tes.url}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        onClick={() => {
-                          tandaiTesLokal(tes.jenis);
-                          kirimAtauAntreProgres("/api/progres/tes", {
-                            jenis: tes.jenis,
-                          }).catch(() => {});
-                        }}
-                        className="inline-flex min-h-[40px] items-center gap-1 rounded-[10px] px-2.5 text-xs font-semibold text-white/90 hover:bg-white/15"
-                      >
-                        <span>Form Eksternal</span>
-                        <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
-                      </a>
+                      {!tertunda && !sudah && !punyaSoal && <p className="text-sm text-white/85">Soal sedang disiapkan oleh instruktur.</p>}
                     </div>
                   </div>
                 );
@@ -701,7 +655,7 @@ export function TesClient({ daftarTes }: { daftarTes: TautanTesItem[] }) {
         {daftarTes.length === 0 && (
           <Card padding="lg" className="text-center">
             <p className="text-sm text-teks-redup">
-              Belum ada tautan tes atau angket yang diaktifkan oleh instruktur.
+              Belum ada tes atau angket yang aktif untuk angkatan ini.
             </p>
           </Card>
         )}

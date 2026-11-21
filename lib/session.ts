@@ -1,8 +1,15 @@
-import { SignJWT, jwtVerify } from "jose";
+import { SignJWT } from "jose/jwt/sign";
+import { jwtVerify } from "jose/jwt/verify";
 import { cookies } from "next/headers";
 import type { NextResponse } from "next/server";
 
 export const PESERTA_COOKIE_NAME = "sal_sesi";
+export const opsiCookieInstruktur = {
+  httpOnly: true,
+  secure: process.env.NODE_ENV === "production",
+  sameSite: "lax",
+} as const;
+
 const SESSION_DURATION_SECONDS = 60 * 60 * 24 * 30; // 30 hari (FR-01)
 
 export interface PesertaSessionPayload {
@@ -10,6 +17,7 @@ export interface PesertaSessionPayload {
   kodePeserta: string;
   angkatanId: string;
   persetujuanAt: string | null;
+  persetujuanVersi: string | null;
 }
 
 function getSessionSecretKey(): Uint8Array {
@@ -30,6 +38,7 @@ export async function signPesertaToken(payload: PesertaSessionPayload): Promise<
     kodePeserta: payload.kodePeserta,
     angkatanId: payload.angkatanId,
     persetujuanAt: payload.persetujuanAt,
+    persetujuanVersi: payload.persetujuanVersi,
   })
     .setProtectedHeader({ alg: "HS256" })
     .setIssuedAt()
@@ -57,6 +66,7 @@ export async function verifyPesertaToken(
       angkatanId: payload.angkatanId,
       persetujuanAt:
         typeof payload.persetujuanAt === "string" ? payload.persetujuanAt : null,
+      persetujuanVersi: typeof payload.persetujuanVersi === "string" ? payload.persetujuanVersi : null,
     };
   } catch {
     return null;

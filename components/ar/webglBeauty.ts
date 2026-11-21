@@ -9,6 +9,14 @@ import {
   JALUR_ZONA_WAJAH,
 } from "@/components/ar/anchors";
 
+export interface ZonaKilapWajah {
+  x: number;
+  y: number;
+  rx: number;
+  ry: number;
+  rotasi: number;
+}
+
 export interface OpsiRenderWebGLBeauty {
   ctxTarget: CanvasRenderingContext2D;
   video: HTMLVideoElement | null;
@@ -24,6 +32,7 @@ export interface OpsiRenderWebGLBeauty {
   uFoundationAlpha?: number;
   /** Kekuatan peredam kilap minyak / velvet matte finish (0.0 s.d. 1.0, Tahap 6 menggunakan ~0.68) */
   uMatteStrength?: number;
+  zonaHighlight?: ZonaKilapWajah[];
   /** Kecerahan / skin radiance halus (0.0 s.d. 0.15) */
   uBrighten?: number;
   /** Kompatibilitas parameter lama */
@@ -58,6 +67,10 @@ uniform float u_smoothStrength;
 uniform vec3 u_foundationColor;
 uniform float u_foundationAlpha;
 uniform float u_matteStrength;
+uniform float u_powderStrength;
+uniform float u_canvasHeight;
+uniform vec4 u_powderZones[4];
+uniform vec4 u_powderAxes[2];
 uniform float u_brighten;
 
 float getLuma(vec3 c) {
@@ -172,11 +185,27 @@ void main() {
 
   // Velvet Matte Finish (Tahap 6 Bedak): meredam kilap minyak berlebih (specular hot-spots)
   // tanpa membuat wajah kusam
-  if (u_matteStrength > 0.01) {
+  float matteStrength = u_matteStrength;
+  if (u_powderStrength > 0.01) {
+    // FragCoord memakai titik nol kiri bawah, sedangkan zona kanvas memakai kiri atas.
+    vec2 px = vec2(gl_FragCoord.x, u_canvasHeight - gl_FragCoord.y);
+    float proteksi = 0.0;
+    for (int i = 0; i < 4; i++) {
+      vec4 zona = u_powderZones[i];
+      vec2 axis = i == 0 ? u_powderAxes[0].xy : i == 1 ? u_powderAxes[0].zw :
+        i == 2 ? u_powderAxes[1].xy : u_powderAxes[1].zw;
+      vec2 delta = px - zona.xy;
+      vec2 relatif = vec2(dot(delta, axis), dot(delta, vec2(-axis.y, axis.x)));
+      vec2 jarak = relatif / max(zona.zw, vec2(1.0));
+      proteksi = max(proteksi, 1.0 - smoothstep(1.0, 1.50, dot(jarak, jarak)));
+    }
+    matteStrength += u_powderStrength * (1.0 - proteksi);
+  }
+  if (matteStrength > 0.01) {
     float l = getLuma(skin);
     float specularExcess = smoothstep(0.66, 0.96, l);
     vec3 warmMatteTarget = mix(skin, u_foundationColor * 0.95, 0.35);
-    skin = mix(skin, warmMatteTarget - vec3(0.045 * specularExcess), specularExcess * u_matteStrength * 0.65);
+    skin = mix(skin, warmMatteTarget - vec3(0.045 * specularExcess), specularExcess * matteStrength * 0.65);
   }
 
   gl_FragColor = vec4(clamp(skin, 0.0, 1.0), 1.0);
@@ -193,6 +222,10 @@ interface KonteksWebGLInternal {
   uFoundationColor: WebGLUniformLocation | null;
   uFoundationAlpha: WebGLUniformLocation | null;
   uMatteStrength: WebGLUniformLocation | null;
+  uPowderStrength: WebGLUniformLocation | null;
+  uCanvasHeight: WebGLUniformLocation | null;
+  uPowderZones: WebGLUniformLocation | null;
+  uPowderAxes: WebGLUniformLocation | null;
   uBrighten: WebGLUniformLocation | null;
   uFlipX: WebGLUniformLocation | null;
 }
@@ -315,6 +348,10 @@ function getKonteksWebGL(
         uFoundationColor: gl.getUniformLocation(program, "u_foundationColor"),
         uFoundationAlpha: gl.getUniformLocation(program, "u_foundationAlpha"),
         uMatteStrength: gl.getUniformLocation(program, "u_matteStrength"),
+        uPowderStrength: gl.getUniformLocation(program, "u_powderStrength"),
+        uCanvasHeight: gl.getUniformLocation(program, "u_canvasHeight"),
+        uPowderZones: gl.getUniformLocation(program, "u_powderZones[0]"),
+        uPowderAxes: gl.getUniformLocation(program, "u_powderAxes[0]"),
         uBrighten: gl.getUniformLocation(program, "u_brighten"),
         uFlipX: gl.getUniformLocation(program, "u_flipX"),
       };
@@ -614,6 +651,15 @@ export function renderWebGLBeautySkin(opsi: OpsiRenderWebGLBeauty): boolean {
           glState.uMatteStrength,
           Math.min(1.0, Math.max(0.0, uMatteStrength))
         );
+        const zonaHighlight = opsi.zonaHighlight;
+        gl.uniform1f(glState.uPowderStrength, zonaHighlight ? 0.40 : 0);
+        if (zonaHighlight) {
+          gl.uniform1f(glState.uCanvasHeight, tinggiCanvas);
+          gl.uniform4fv(glState.uPowderZones, zonaHighlight.flatMap(({ x, y, rx, ry }) =>
+            [x, y, rx * 1.2, ry * 1.2]));
+          gl.uniform4fv(glState.uPowderAxes, zonaHighlight.flatMap(({ rotasi }) =>
+            [Math.cos(rotasi), Math.sin(rotasi)]));
+        }
         gl.uniform1f(
           glState.uBrighten,
           Math.min(0.18, Math.max(0.0, uBrighten))

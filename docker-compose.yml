@@ -20,9 +20,9 @@ services:
     container_name: sikatri-ar-lab
     restart: unless-stopped
     ports:
-      - "3000:3000"
+      - "127.0.0.1:${SIKATRI_HOST_PORT:-3000}:3000"
     env_file:
-      - .env
+      - ${SIKATRI_ENV_FILE:-.env}
     environment:
       NODE_ENV: production
       HOSTNAME: "0.0.0.0"
@@ -53,3 +53,8 @@ services:
   #     reverse_proxy sikatri-ar-lab:3000
   #   }
   # ------------------------------------------------------------
+
+# Setelah mengaktifkan layanan Caddy di atas, aktifkan deklarasi volume ini.
+# volumes:
+#   caddy_data:
+#   caddy_config:

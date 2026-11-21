@@ -1,40 +1,37 @@
-import React from "react";
-import { unstable_cache } from "next/cache";
+import { persetujuanBerlaku } from "@/lib/persetujuan";
+import { redirect } from "next/navigation";
+import { TesClient } from "./TesClient";
+import { daftarTesUntukPeserta } from "@/lib/instrumen-tes";
 import { prisma } from "@/lib/prisma";
-import { TesClient, type TautanTesItem } from "./TesClient";
-import type {
-  PernyataanAngket,
-  SoalPilihanGanda,
-} from "@/lib/konten-types";
-
-const getDaftarTautanTes = unstable_cache(
-  async (): Promise<TautanTesItem[]> => {
-    const rows = await prisma.tautanTes.findMany({
-      where: { aktif: true },
-      select: {
-        id: true,
-        jenis: true,
-        url: true,
-        aktif: true,
-        judul: true,
-        deskripsi: true,
-        durasiMenit: true,
-        soalJson: true,
-      },
-    });
-
-    return rows.map((r) => ({
-      ...r,
-      soalJson:
-        (r.soalJson as Array<SoalPilihanGanda | PernyataanAngket> | null) ??
-        null,
-    }));
-  },
-  ["daftar-tautan-tes-aktif-v2"],
-  { revalidate: 300 }
-);
+import { getPesertaSession } from "@/lib/session";
 
 export default async function TesPage() {
-  const daftarTes = await getDaftarTautanTes();
-  return <TesClient daftarTes={daftarTes} />;
+  const session = await getPesertaSession();
+  if (!session) redirect("/masuk");
+  if (!persetujuanBerlaku(session)) redirect("/persetujuan");
+
+  const [daftarTes, statusTes] = await Promise.all([
+    daftarTesUntukPeserta(session.angkatanId),
+    prisma.statusTes.findMany({
+      where: { pesertaId: session.pesertaId },
+      select: {
+        jenis: true,
+        dibukaAt: true,
+        selesaiAt: true,
+        nilai: true,
+        revisiNilai: true,
+        benar: true,
+        totalSoal: true,
+        jawabanJson: true,
+      },
+    }),
+  ]);
+  const statusAwal = statusTes.map(({ dibukaAt, selesaiAt, jawabanJson, ...status }) => ({
+    ...status,
+    dibukaAt: dibukaAt.toISOString(),
+    selesaiAt: selesaiAt?.toISOString() ?? null,
+    jawabanJson: jawabanJson as Record<string, number> | null,
+  }));
+
+  return <TesClient daftarTes={daftarTes} statusAwal={statusAwal} />;
 }

@@ -2,6 +2,8 @@
 
 import { useState, useEffect, useCallback } from "react";
 
+import { kepalaPermintaanPeserta, kunciPenyimpananPeserta } from "@/lib/cakupan-peserta";
+
 const KEY_PROGRES = "sal_progres_lokal";
 const KEY_NAMA_PANGGILAN = "sal_nama_panggilan";
 const KEY_ANTRIAN = "sal_antrian_progres";
@@ -27,10 +29,10 @@ const DEFAULT_PROGRES: ProgresLokal = {
   sudahCobaAr: false,
 };
 
-export function bacaProgresLokal(): ProgresLokal {
-  if (typeof window === "undefined") return DEFAULT_PROGRES;
+export function bacaProgresLokal(pesertaId: string | null): ProgresLokal {
+  if (!pesertaId || typeof window === "undefined") return DEFAULT_PROGRES;
   try {
-    const raw = window.localStorage.getItem(KEY_PROGRES);
+    const raw = window.localStorage.getItem(kunciPenyimpananPeserta(pesertaId, KEY_PROGRES));
     if (!raw) return DEFAULT_PROGRES;
     const parsed = JSON.parse(raw) as Partial<ProgresLokal>;
     return {
@@ -44,52 +46,61 @@ export function bacaProgresLokal(): ProgresLokal {
   }
 }
 
-export function simpanProgresLokal(progres: ProgresLokal): void {
-  if (typeof window === "undefined") return;
+export function simpanProgresLokal(pesertaId: string | null, progres: ProgresLokal): void {
+  if (!pesertaId || typeof window === "undefined") return;
   try {
-    window.localStorage.setItem(KEY_PROGRES, JSON.stringify(progres));
+    window.localStorage.setItem(kunciPenyimpananPeserta(pesertaId, KEY_PROGRES), JSON.stringify(progres));
   } catch {
     // Abaikan jika penyimpanan penuh
   }
 }
 
-export function gabungProgresLokal(server: Partial<ProgresLokal>): ProgresLokal {
-  const lokal = bacaProgresLokal();
+export function gabungProgresLokal(pesertaId: string | null, server: Partial<ProgresLokal>): ProgresLokal {
+  const lokal = bacaProgresLokal(pesertaId);
+  const materi = new Set(server.materiIds ?? lokal.materiIds);
+  const langkah = new Set(server.langkahIds ?? lokal.langkahIds);
+  const tes = new Set(server.tesJenis ?? lokal.tesJenis);
+
+  for (const { url, body } of bacaAntrian(pesertaId)) {
+    if (url === "/api/progres/materi" && typeof body?.materiId === "string") {
+      materi.add(body.materiId);
+    }
+    if (url === "/api/progres/langkah" && typeof body?.langkahId === "string") {
+      if (body.selesai === false) langkah.delete(body.langkahId);
+      else langkah.add(body.langkahId);
+    }
+    if (url === "/api/progres/tes" && typeof body?.jenis === "string") {
+      tes.add(body.jenis);
+    }
+  }
+
   const gabungan: ProgresLokal = {
-    materiIds: Array.from(
-      new Set([...lokal.materiIds, ...(server.materiIds ?? [])])
-    ),
-    langkahIds:
-      server.langkahIds !== undefined
-        ? Array.from(new Set(server.langkahIds))
-        : lokal.langkahIds,
-    tesJenis: Array.from(
-      new Set([...lokal.tesJenis, ...(server.tesJenis ?? [])])
-    ),
-    sudahCobaAr: lokal.sudahCobaAr || Boolean(server.sudahCobaAr),
+    materiIds: [...materi],
+    langkahIds: [...langkah],
+    tesJenis: [...tes],
+    sudahCobaAr: server.sudahCobaAr ?? lokal.sudahCobaAr,
   };
-  simpanProgresLokal(gabungan);
+  simpanProgresLokal(pesertaId, gabungan);
   return gabungan;
 }
 
-export function tandaiMateriLokal(materiId: string): ProgresLokal {
-  const current = bacaProgresLokal();
+export function tandaiMateriLokal(pesertaId: string | null, materiId: string): ProgresLokal {
+  const current = bacaProgresLokal(pesertaId);
   if (!current.materiIds.includes(materiId)) {
     const updated: ProgresLokal = {
       ...current,
       materiIds: [...current.materiIds, materiId],
     };
-    simpanProgresLokal(updated);
+    simpanProgresLokal(pesertaId, updated);
     return updated;
   }
   return current;
 }
 
-export function toggleLangkahLokal(
-  langkahId: string,
+export function toggleLangkahLokal(pesertaId: string | null, langkahId: string,
   selesai: boolean
 ): ProgresLokal {
-  const current = bacaProgresLokal();
+  const current = bacaProgresLokal(pesertaId);
   const setLangkah = new Set(current.langkahIds);
   if (selesai) {
     setLangkah.add(langkahId);
@@ -100,28 +111,28 @@ export function toggleLangkahLokal(
     ...current,
     langkahIds: Array.from(setLangkah),
   };
-  simpanProgresLokal(updated);
+  simpanProgresLokal(pesertaId, updated);
   return updated;
 }
 
-export function tandaiTesLokal(jenis: string): ProgresLokal {
-  const current = bacaProgresLokal();
+export function tandaiTesLokal(pesertaId: string | null, jenis: string): ProgresLokal {
+  const current = bacaProgresLokal(pesertaId);
   if (!current.tesJenis.includes(jenis)) {
     const updated: ProgresLokal = {
       ...current,
       tesJenis: [...current.tesJenis, jenis],
     };
-    simpanProgresLokal(updated);
+    simpanProgresLokal(pesertaId, updated);
     return updated;
   }
   return current;
 }
 
-export function tandaiArLokal(): ProgresLokal {
-  const current = bacaProgresLokal();
+export function tandaiArLokal(pesertaId: string | null): ProgresLokal {
+  const current = bacaProgresLokal(pesertaId);
   if (!current.sudahCobaAr) {
     const updated: ProgresLokal = { ...current, sudahCobaAr: true };
-    simpanProgresLokal(updated);
+    simpanProgresLokal(pesertaId, updated);
     return updated;
   }
   return current;
@@ -130,33 +141,33 @@ export function tandaiArLokal(): ProgresLokal {
 /**
  * Nama panggilan disimpan lokal di perangkat (FR-12) untuk sapaan di Beranda.
  */
-export function bacaNamaPanggilan(): string {
-  if (typeof window === "undefined") return "";
+export function bacaNamaPanggilan(pesertaId: string | null): string {
+  if (!pesertaId || typeof window === "undefined") return "";
   try {
-    return window.localStorage.getItem(KEY_NAMA_PANGGILAN) ?? "";
+    return window.localStorage.getItem(kunciPenyimpananPeserta(pesertaId, KEY_NAMA_PANGGILAN)) ?? "";
   } catch {
     return "";
   }
 }
 
-export function simpanNamaPanggilan(nama: string): void {
-  if (typeof window === "undefined") return;
+export function simpanNamaPanggilan(pesertaId: string | null, nama: string): void {
+  if (!pesertaId || typeof window === "undefined") return;
   try {
     const bersih = nama.trim().slice(0, 40);
     if (bersih) {
-      window.localStorage.setItem(KEY_NAMA_PANGGILAN, bersih);
+      window.localStorage.setItem(kunciPenyimpananPeserta(pesertaId, KEY_NAMA_PANGGILAN), bersih);
     } else {
-      window.localStorage.removeItem(KEY_NAMA_PANGGILAN);
+      window.localStorage.removeItem(kunciPenyimpananPeserta(pesertaId, KEY_NAMA_PANGGILAN));
     }
   } catch {
     // Abaikan error storage
   }
 }
 
-function bacaAntrian(): AntrianItem[] {
-  if (typeof window === "undefined") return [];
+function bacaAntrian(pesertaId: string | null): AntrianItem[] {
+  if (!pesertaId || typeof window === "undefined") return [];
   try {
-    const raw = window.localStorage.getItem(KEY_ANTRIAN);
+    const raw = window.localStorage.getItem(kunciPenyimpananPeserta(pesertaId, KEY_ANTRIAN));
     if (!raw) return [];
     const parsed = JSON.parse(raw);
     return Array.isArray(parsed) ? (parsed as AntrianItem[]) : [];
@@ -165,10 +176,28 @@ function bacaAntrian(): AntrianItem[] {
   }
 }
 
-function simpanAntrian(items: AntrianItem[]): void {
-  if (typeof window === "undefined") return;
+export const EVENT_TES_TERSINKRON = "sikatri:tes-tersinkron";
+
+export interface DetailTesTersinkron {
+  pesertaId: string;
+  jenis: string[];
+}
+
+function jenisKirimanTes(item: AntrianItem) {
+  return item.url === "/api/progres/tes" &&
+    item.body?.selesai === true &&
+    typeof item.body.jenis === "string"
+    ? item.body.jenis : null;
+}
+
+export function bacaTesMenungguSinkron(pesertaId: string | null): string[] {
+  return bacaAntrian(pesertaId).map(jenisKirimanTes).filter((jenis): jenis is string => jenis !== null);
+}
+
+function simpanAntrian(pesertaId: string | null, items: AntrianItem[]): void {
+  if (!pesertaId || typeof window === "undefined") return;
   try {
-    window.localStorage.setItem(KEY_ANTRIAN, JSON.stringify(items));
+    window.localStorage.setItem(kunciPenyimpananPeserta(pesertaId, KEY_ANTRIAN), JSON.stringify(items));
   } catch {
     // Abaikan error storage
   }
@@ -178,68 +207,61 @@ function simpanAntrian(items: AntrianItem[]): void {
  * Mengirim progres ke API. Jika sedang offline atau gagal jaringan,
  * aksi dimasukkan ke antrean lokal untuk dikirim otomatis saat online (FR-06).
  */
-export async function kirimAtauAntreProgres(
-  url: string,
+export async function kirimAtauAntreProgres(pesertaId: string | null, url: string,
   body: Record<string, unknown>
 ): Promise<boolean> {
-  if (typeof window === "undefined") return false;
+  if (!pesertaId || typeof window === "undefined") return false;
 
-  if (!navigator.onLine) {
-    const antrian = bacaAntrian();
-    antrian.push({
-      id: `${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-      url,
-      body,
-      createdAt: new Date().toISOString(),
-    });
-    simpanAntrian(antrian);
-    return false;
-  }
+  const item: AntrianItem = { id: crypto.randomUUID(), url, body, createdAt: new Date().toISOString() };
 
-  try {
-    const res = await fetch(url, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(body),
-    });
-    if (!res.ok) {
-      throw new Error(`HTTP ${res.status}`);
+  const kirim = async () => {
+    if (navigator.onLine && bacaAntrian(pesertaId).length === 0) {
+      const res = await kirimItemProgres(pesertaId, item).catch(() => null);
+      if (res?.ok) return true;
+      if (item.url === "/api/progres/materi" && res?.status === 422) {
+        throw new Error("Isi modul sedang disiapkan.");
+      }
     }
-    return true;
-  } catch {
-    const antrian = bacaAntrian();
-    antrian.push({
-      id: `${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-      url,
-      body,
-      createdAt: new Date().toISOString(),
-    });
-    simpanAntrian(antrian);
+
+    simpanAntrian(pesertaId, [...bacaAntrian(pesertaId), item]);
     return false;
-  }
+  };
+
+  if (!navigator.locks) return kirim();
+  return navigator.locks.request(kunciPenyimpananPeserta(pesertaId, "sinkron"), kirim);
+}
+
+function kirimItemProgres(pesertaId: string, item: AntrianItem) {
+  return fetch(item.url, {
+    method: "POST",
+    headers: kepalaPermintaanPeserta(pesertaId, {
+      "Content-Type": "application/json",
+      "X-Sikatri-Permintaan": item.id,
+    }),
+    body: JSON.stringify(item.body),
+  });
 }
 
 /**
  * Mengirim seluruh antrean progres tertunda saat koneksi kembali aktif.
  */
-export async function sinkronkanAntrianProgres(): Promise<number> {
-  if (typeof window === "undefined" || !navigator.onLine) return 0;
-  const antrian = bacaAntrian();
+export async function sinkronkanAntrianProgres(pesertaId: string | null): Promise<number> {
+  if (!pesertaId || typeof window === "undefined" || !navigator.onLine) return 0;
+  const antrian = bacaAntrian(pesertaId);
   if (antrian.length === 0) return 0;
 
   const sisa: AntrianItem[] = [];
+  const jenisTersinkron = new Set<string>();
   let terkirim = 0;
 
   for (const item of antrian) {
     try {
-      const res = await fetch(item.url, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(item.body),
-      });
+      const res = await kirimItemProgres(pesertaId, item);
       if (res.ok) {
         terkirim += 1;
-      } else {
+        const jenis = jenisKirimanTes(item);
+        if (jenis) jenisTersinkron.add(jenis);
+      } else if (item.url !== "/api/progres/materi" || res.status !== 422) {
         sisa.push(item);
       }
     } catch {
@@ -247,7 +269,14 @@ export async function sinkronkanAntrianProgres(): Promise<number> {
     }
   }
 
-  simpanAntrian(sisa);
+  const sudahDiperiksa = new Set(antrian.map(({ id }) => id));
+  const tambahan = bacaAntrian(pesertaId).filter(({ id }) => !sudahDiperiksa.has(id));
+  simpanAntrian(pesertaId, [...sisa, ...tambahan]);
+  if (jenisTersinkron.size > 0) {
+    window.dispatchEvent(new CustomEvent<DetailTesTersinkron>(EVENT_TES_TERSINKRON, {
+      detail: { pesertaId, jenis: [...jenisTersinkron] },
+    }));
+  }
   return terkirim;
 }
 

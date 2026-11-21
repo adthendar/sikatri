@@ -1,5 +1,6 @@
 import React from "react";
 import { unstable_cache } from "next/cache";
+import { connection } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { ArPageClient } from "./ArPageClient";
 import type { SikatriItem } from "@/components/ar/ArStudio";
@@ -26,6 +27,7 @@ const getDaftarSikatri = unstable_cache(
 );
 
 export default async function ArPage() {
+  await connection();
   const daftarSikatri = await getDaftarSikatri();
   return <ArPageClient initialSikatri={daftarSikatri} />;
 }

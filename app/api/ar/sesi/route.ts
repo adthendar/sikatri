@@ -1,13 +1,17 @@
+import { persetujuanBerlaku } from "@/lib/persetujuan";
+import { randomUUID } from "node:crypto";
 import { NextResponse } from "next/server";
 import { Jangkar, Prisma, TipeEventAR } from "@prisma/client";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
+import { permintaanSesuaiPeserta } from "@/lib/cakupan-peserta";
 import { getPesertaSession } from "@/lib/session";
 
 const UUID_REGEX =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 const eventItemSchema = z.object({
+  idLokal: z.uuid().optional(),
   tipe: z.nativeEnum(TipeEventAR),
   waktu: z.string().datetime().optional(),
   sikatriId: z.string().nullable().optional(),
@@ -17,6 +21,7 @@ const eventItemSchema = z.object({
 
 const mulaiSchema = z.object({
   action: z.literal("mulai"),
+  idLokal: z.uuid().optional(),
   perangkat: z.string().trim().max(255).optional(),
   sikatriId: z.string().nullable().optional(),
   jangkar: z.nativeEnum(Jangkar).nullable().optional(),
@@ -105,6 +110,7 @@ async function finishSesi(
 
   const extraEvents = rawEvents.map((ev) => ({
     sesiId: sesi.id,
+    idLokal: ev.idLokal,
     waktu: ev.waktu ? new Date(ev.waktu) : now,
     tipe: ev.tipe,
     sikatriId: sanitizeSikatriId(ev.sikatriId, validIds),
@@ -115,8 +121,8 @@ async function finishSesi(
   }));
 
   await prisma.$transaction(async (tx) => {
-    await tx.sesiAR.update({
-      where: { id: sesi.id },
+    const ditutup = await tx.sesiAR.updateMany({
+      where: { id: sesi.id, pesertaId, selesaiAt: null },
       data: {
         selesaiAt: now,
         durasiDetik: input.durasiDetik,
@@ -126,7 +132,10 @@ async function finishSesi(
       },
     });
 
+    if (ditutup.count === 0) return;
+
     await tx.eventAR.createMany({
+      skipDuplicates: true,
       data: [
         ...extraEvents,
         {
@@ -152,6 +161,12 @@ export async function POST(request: Request) {
     if (!session) {
       return NextResponse.json({ error: "Tidak terautentikasi." }, { status: 401 });
     }
+    if (!permintaanSesuaiPeserta(request, session.pesertaId)) {
+      return NextResponse.json({ error: "Akun peserta telah berganti." }, { status: 409 });
+    }
+    if (!persetujuanBerlaku(session)) {
+      return NextResponse.json({ error: "Persetujuan peserta diperlukan." }, { status: 403 });
+    }
 
     const body = await parseJsonBody(request);
     const parsed = postUnionSchema.safeParse(body);
@@ -170,29 +185,34 @@ export async function POST(request: Request) {
       const validIds = await resolveValidSikatriIds([data.sikatriId]);
       const safeSikatriId = sanitizeSikatriId(data.sikatriId, validIds);
 
-      const sesi = await prisma.$transaction(async (tx) => {
-        const created = await tx.sesiAR.create({
-          data: {
-            pesertaId: session.pesertaId,
-            mulaiAt: now,
-            perangkat: data.perangkat ?? null,
-          },
+      const id = data.idLokal ?? randomUUID();
+      const milikPeserta = await prisma.$transaction(async (tx) => {
+        const dibuat = await tx.sesiAR.createMany({
+          data: { id, pesertaId: session.pesertaId, mulaiAt: now, perangkat: data.perangkat ?? null },
+          skipDuplicates: true,
         });
-
+        if (dibuat.count === 0) {
+          return Boolean(await tx.sesiAR.findFirst({
+            where: { id, pesertaId: session.pesertaId },
+            select: { id: true },
+          }));
+        }
         await tx.eventAR.create({
           data: {
-            sesiId: created.id,
+            sesiId: id,
             waktu: now,
             tipe: TipeEventAR.MULAI,
             sikatriId: safeSikatriId,
             jangkar: data.jangkar ?? null,
           },
         });
-
-        return created;
+        return true;
       });
 
-      return NextResponse.json({ ok: true, sesiId: sesi.id });
+      if (!milikPeserta) {
+        return NextResponse.json({ error: "Sesi AR tidak ditemukan." }, { status: 404 });
+      }
+      return NextResponse.json({ ok: true, sesiId: id });
     }
 
     if (data.action === "event") {
@@ -213,28 +233,32 @@ export async function POST(request: Request) {
         const validIds = await resolveValidSikatriIds(
           data.events.map((ev) => ev.sikatriId)
         );
-        const fotoCount = data.events.filter(
-          (ev) => ev.tipe === TipeEventAR.AMBIL_FOTO
-        ).length;
-
         await prisma.$transaction(async (tx) => {
-          await tx.eventAR.createMany({
-            data: data.events.map((ev) => ({
-              sesiId: sesi.id,
-              waktu: ev.waktu ? new Date(ev.waktu) : now,
-              tipe: ev.tipe,
-              sikatriId: sanitizeSikatriId(ev.sikatriId, validIds),
-              jangkar: ev.jangkar ?? null,
-              data: ev.data
-                ? (ev.data as Prisma.InputJsonValue)
-                : Prisma.JsonNull,
-            })),
+          const terbuka = await tx.sesiAR.updateMany({
+            where: { id: sesi.id, pesertaId: session.pesertaId, selesaiAt: null },
+            data: { jumlahFoto: { increment: 0 } },
           });
+          if (!terbuka.count) return;
 
-          if (fotoCount > 0) {
+          const events = data.events.map((ev) => ({
+            sesiId: sesi.id,
+            idLokal: ev.idLokal,
+            waktu: ev.waktu ? new Date(ev.waktu) : now,
+            tipe: ev.tipe,
+            sikatriId: sanitizeSikatriId(ev.sikatriId, validIds),
+            jangkar: ev.jangkar ?? null,
+            data: ev.data ? ev.data as Prisma.InputJsonValue : Prisma.JsonNull,
+          }));
+          const foto = events.filter((ev) => ev.tipe === TipeEventAR.AMBIL_FOTO);
+          const aktivitas = events.filter((ev) => ev.tipe !== TipeEventAR.AMBIL_FOTO);
+          if (aktivitas.length) {
+            await tx.eventAR.createMany({ data: aktivitas, skipDuplicates: true });
+          }
+          if (foto.length) {
+            const tercatat = await tx.eventAR.createMany({ data: foto, skipDuplicates: true });
             await tx.sesiAR.update({
               where: { id: sesi.id },
-              data: { jumlahFoto: { increment: fotoCount } },
+              data: { jumlahFoto: { increment: tercatat.count } },
             });
           }
         });
@@ -255,6 +279,12 @@ export async function PATCH(request: Request) {
     const session = await getPesertaSession();
     if (!session) {
       return NextResponse.json({ error: "Tidak terautentikasi." }, { status: 401 });
+    }
+    if (!permintaanSesuaiPeserta(request, session.pesertaId)) {
+      return NextResponse.json({ error: "Akun peserta telah berganti." }, { status: 409 });
+    }
+    if (!persetujuanBerlaku(session)) {
+      return NextResponse.json({ error: "Persetujuan peserta diperlukan." }, { status: 403 });
     }
 
     const body = await parseJsonBody(request);

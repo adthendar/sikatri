@@ -1,5 +1,9 @@
 "use client";
 
+import { useToast } from "@/components/ui/Toast";
+import { usePesertaId } from "@/components/ui/CakupanPeserta";
+import { keluarPeserta, kepalaPermintaanPeserta, kunciPenyimpananPeserta } from "@/lib/cakupan-peserta";
+
 import React, { useState, useRef, useEffect } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
@@ -27,9 +31,10 @@ const DESKTOP_NAV_ITEMS = [
   { href: "/materi", label: "Materi" },
   { href: "/ar", label: "AR Studio" },
   { href: "/praktik", label: "Praktik" },
-  { href: "/tes", label: "Evaluasi & Tes" },
+  { href: "/tes", label: "Tes" },
   { href: "/galeri", label: "Galeri" },
   { href: "/panduan", label: "Panduan" },
+  { href: "/tentang", label: "Tentang" },
 ] as const;
 
 export function Header({
@@ -41,11 +46,14 @@ export function Header({
   rightAction,
 }: HeaderProps) {
   const router = useRouter();
+  const { showToast } = useToast();
+  const pesertaId = usePesertaId();
   const pathname = usePathname();
   const [menuOpen, setMenuOpen] = useState(false);
   const [loggingOut, setLoggingOut] = useState(false);
   const [kodePeserta, setKodePeserta] = useState<string | null>(null);
   const menuRef = useRef<HTMLDivElement>(null);
+  const tombolMenu = useRef<HTMLButtonElement>(null);
 
   useEffect(() => {
     function handleClickOutside(event: MouseEvent) {
@@ -53,32 +61,43 @@ export function Header({
         setMenuOpen(false);
       }
     }
+    function handlePapanKetik(event: KeyboardEvent) {
+      if (event.key === "Escape") {
+        setMenuOpen(false);
+        tombolMenu.current?.focus();
+      }
+    }
     if (menuOpen) {
       document.addEventListener("mousedown", handleClickOutside);
+      document.addEventListener("keydown", handlePapanKetik);
     }
-    return () => document.removeEventListener("mousedown", handleClickOutside);
+    return () => {
+      document.removeEventListener("mousedown", handleClickOutside);
+      document.removeEventListener("keydown", handlePapanKetik);
+    };
   }, [menuOpen]);
 
   useEffect(() => {
-    if (typeof window === "undefined") return;
-    const cached = window.sessionStorage.getItem("sal_kode_peserta");
+    if (!pesertaId || typeof window === "undefined") return;
+    const cacheKey = kunciPenyimpananPeserta(pesertaId, "kode");
+    const cached = window.sessionStorage.getItem(cacheKey);
     if (cached) {
       setKodePeserta(cached);
       return;
     }
-    fetch("/api/auth/profil")
+    fetch("/api/auth/profil", { headers: kepalaPermintaanPeserta(pesertaId) })
       .then((res) => (res.ok ? res.json() : null))
       .then((data: { peserta?: { kodePeserta?: string } } | null) => {
         if (data?.peserta?.kodePeserta) {
           setKodePeserta(data.peserta.kodePeserta);
           window.sessionStorage.setItem(
-            "sal_kode_peserta",
+            cacheKey,
             data.peserta.kodePeserta
           );
         }
       })
       .catch(() => {});
-  }, []);
+  }, [pesertaId]);
 
   const handleBack = () => {
     if (onBack) {
@@ -93,26 +112,21 @@ export function Header({
   const handleLogout = async () => {
     setLoggingOut(true);
     try {
-      await fetch("/api/auth/keluar", { method: "POST" });
-      if (typeof window !== "undefined") {
-        window.sessionStorage.removeItem("sal_kode_peserta");
-      }
-    } catch {
-      // Tetap arahkan ke halaman masuk meski offline
-    } finally {
-      setMenuOpen(false);
+      await keluarPeserta(pesertaId);
+      window.location.replace("/masuk");
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : "Gagal keluar. Periksa koneksi lalu coba lagi.", "error");
       setLoggingOut(false);
-      router.push("/masuk");
-      router.refresh();
     }
   };
 
   const isBrandTitle = !showBack && title === "Sikatri AR Lab";
+  const JudulMobile = isBrandTitle ? "p" : "h1";
 
   return (
     <header className="sticky top-0 z-30 w-full border-b border-garis bg-permukaan">
       {/* Bar Navigasi Desktop Editorial (md+) */}
-      <div className="hidden md:flex mx-auto h-16 max-w-6xl items-center justify-between gap-4 px-6">
+      <div className="mx-auto hidden min-h-16 max-w-6xl grid-cols-[auto_1fr_auto] items-center gap-x-4 gap-y-1 px-6 py-2 md:grid">
         <div className="flex items-center gap-3 shrink-0">
           <Link
             href="/beranda"
@@ -128,14 +142,14 @@ export function Header({
               Sikatri AR Lab
             </span>
           </Link>
-          <span className="hidden lg:inline-block border-l border-garis pl-3 text-xs font-medium text-teks-redup">
+          <span className="hidden 2xl:inline-block border-l border-garis pl-3 text-xs font-medium text-teks-redup">
             UPT BLK Jember
           </span>
         </div>
 
         <nav
           aria-label="Navigasi desktop"
-          className="flex items-center gap-1 overflow-x-auto"
+          className="col-span-3 row-start-2 flex min-w-0 flex-wrap items-center gap-1 lg:col-span-1 lg:col-start-2 lg:row-start-1"
         >
           {DESKTOP_NAV_ITEMS.map((item) => {
             const isActive =
@@ -148,7 +162,7 @@ export function Header({
                 href={item.href}
                 aria-current={isActive ? "page" : undefined}
                 className={[
-                  "rounded-lg px-3 py-2 text-sm transition-colors whitespace-nowrap",
+                  "inline-flex min-h-11 items-center whitespace-nowrap rounded-lg px-3 py-2 text-sm transition-colors",
                   isActive
                     ? "bg-utama-muda/80 font-semibold text-utama"
                     : "font-medium text-teks-redup hover:bg-latar hover:text-teks",
@@ -160,7 +174,7 @@ export function Header({
           })}
         </nav>
 
-        <div className="flex items-center gap-2.5 shrink-0">
+        <div className="col-start-3 row-start-1 flex items-center gap-2.5">
           {rightAction}
           {kodePeserta && (
             <span className="rounded-md border border-garis bg-latar px-2.5 py-1 font-mono text-xs font-semibold text-teks">
@@ -171,7 +185,7 @@ export function Header({
             type="button"
             onClick={handleLogout}
             disabled={loggingOut}
-            className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg border border-garis bg-permukaan px-3 py-1.5 text-xs font-semibold text-teks-redup hover:border-bahaya/40 hover:bg-bahaya/5 hover:text-bahaya transition-colors cursor-pointer"
+            className="inline-flex min-h-[44px] items-center gap-1.5 rounded-lg border border-garis bg-permukaan px-3 py-1.5 text-xs font-semibold text-teks-redup hover:border-bahaya/40 hover:bg-bahaya/5 hover:text-bahaya transition-colors cursor-pointer"
           >
             <LogOut className="h-3.5 w-3.5" aria-hidden="true" />
             <span>{loggingOut ? "Keluar..." : "Keluar"}</span>
@@ -180,26 +194,26 @@ export function Header({
       </div>
 
       {/* Bar Navigasi Mobile Ringkas (< md) */}
-      <div className="flex md:hidden mx-auto h-14 max-w-md items-center justify-between px-4">
+      <div className="mx-auto flex min-h-14 max-w-md items-center justify-between gap-2 px-4 py-1 md:hidden">
         <div className="flex items-center gap-2 min-w-0">
           {showBack && (
             <button
               type="button"
               onClick={handleBack}
               aria-label="Kembali"
-              className="-ml-2 flex h-11 w-11 items-center justify-center rounded-full text-teks hover:bg-utama-muda/50 active:scale-95 transition-colors cursor-pointer"
+              className="-ml-2 flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-teks hover:bg-utama-muda/50 active:scale-95 transition-colors cursor-pointer"
             >
               <ChevronLeft className="h-6 w-6" />
             </button>
           )}
-          <h1
+          <JudulMobile
             className={[
-              "truncate font-judul font-bold tracking-tight",
+              "break-words font-judul font-bold leading-tight tracking-tight",
               isBrandTitle ? "text-xl text-utama" : "text-xl text-teks",
             ].join(" ")}
           >
             {title}
-          </h1>
+          </JudulMobile>
         </div>
 
         <div className="flex items-center gap-1 shrink-0" ref={menuRef}>
@@ -211,6 +225,7 @@ export function Header({
                 onClick={() => setMenuOpen((prev) => !prev)}
                 aria-label={menuOpen ? "Tutup menu" : "Buka menu"}
                 aria-expanded={menuOpen}
+                ref={tombolMenu}
                 className="-mr-2 flex h-11 w-11 items-center justify-center rounded-full text-teks hover:bg-utama-muda/50 active:scale-95 transition-colors cursor-pointer"
               >
                 {menuOpen ? (

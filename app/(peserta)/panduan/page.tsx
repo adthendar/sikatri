@@ -21,7 +21,7 @@ const TAHAPAN_AR = [
   {
     nomor: "2/8",
     judul: "Tahap 1: Aplikasi Primer",
-    ket: "Menghaluskan tampilan pori dan tekstur bekas jerawat sebelum koreksi warna.",
+    ket: "Menghaluskan tampilan pori dan tekstur bekas jerawat sebelum koreksi warna. Kelainan kulit masih terlihat.",
   },
   {
     nomor: "3/8",
@@ -75,6 +75,18 @@ export default function PanduanPage() {
           </p>
         </div>
 
+        <Card padding="lg" className="space-y-3">
+          <h2 className="font-judul text-lg font-bold text-teks">Urutan belajar</h2>
+          <ol className="list-decimal space-y-2 pl-5 text-sm leading-relaxed text-teks-redup">
+            <li>Di <strong className="text-teks">Masuk</strong>, isi kode peserta dan kode akses dari instruktur. Baca persetujuan sebelum melanjutkan.</li>
+            <li>Buka <strong className="text-teks">Tes</strong>, lalu kerjakan pretest sebelum memulai materi.</li>
+            <li>Buka <strong className="text-teks">Materi</strong>. Pelajari bab sesuai urutan dan jawab kuis singkat.</li>
+            <li>Ketuk <strong className="text-teks">Coba Tahap di AR</strong> dari panduan tahap, lalu pilih <strong className="text-teks">Buka Kamera</strong>.</li>
+            <li>Buka <strong className="text-teks">Praktik</strong>, ikuti tugas pada model, lalu centang langkah yang sudah dilakukan. Instruktur menilai hasil praktik.</li>
+            <li>Kembali ke <strong className="text-teks">Tes</strong> untuk mengerjakan posttest setelah praktik. Isi angket sesuai arahan instruktur.</li>
+          </ol>
+        </Card>
+
         {/* 8 Tahap Filter AR */}
         <Card padding="lg" className="space-y-4">
           <div className="flex items-center gap-3">
@@ -83,11 +95,10 @@ export default function PanduanPage() {
             </div>
             <div>
               <h2 className="font-judul text-lg font-bold text-teks">
-                Alur Filter AR Korektif 8 Tahap (Tap-to-Advance)
+                Delapan tahap simulasi rias korektif
               </h2>
               <p className="text-xs text-teks-redup">
-                Ketuk layar kamera atau tombol Tahap Berikutnya untuk berpindah
-                tahap secara berurutan
+                Ketuk gambar kamera atau tombol Tahap berikutnya. Setelah 8/8, ketukan berikutnya kembali ke 1/8.
               </p>
             </div>
           </div>
@@ -141,9 +152,8 @@ export default function PanduanPage() {
                 aria-hidden="true"
               />
               <span>
-                <strong className="text-teks">Mode Tap Jerawat (Tahap 2):</strong>{" "}
-                Ketuk area kemerahan di wajah pada kamera untuk menambahkan
-                titik korektor hijau secara presisi.
+                <strong className="text-teks">Tap Jerawat pada tahap 0 atau 2.</strong>{" "}
+                Aktifkan, pilih kemerahan atau area gelap, lalu ketuk zona yang ingin ditandai. Tekan lagi untuk kembali ke ketukan pindah tahap.
               </span>
             </li>
             <li className="flex items-start gap-2.5">
@@ -152,9 +162,8 @@ export default function PanduanPage() {
                 aria-hidden="true"
               />
               <span>
-                <strong className="text-teks">Split-Screen Sebelum vs Sesudah (Tahap 7):</strong>{" "}
-                Geser pembatas tengah untuk membandingkan kondisi kulit awal dan
-                hasil akhir rias korektif, lalu ketuk{" "}
+                <strong className="text-teks">Sebelum vs Sesudah pada tahap 7.</strong>{" "}
+                Bandingkan kelainan kulit di kiri dengan hasil akhir di kanan. Ketuk{" "}
                 <strong className="text-teks">Ambil Foto</strong> sebagai acuan
                 praktik.
               </span>
@@ -201,8 +210,7 @@ export default function PanduanPage() {
                   aria-hidden="true"
                 />
                 <span>
-                  Pegang HP sejajar dengan wajah. Filter tetap akurat untuk
-                  peserta berhijab.
+                  Pegang HP sejajar dengan wajah. Arahkan wajah ke kamera dan pastikan area yang ingin dilatih terlihat.
                 </span>
               </li>
               <li className="flex items-start gap-3">
@@ -211,8 +219,7 @@ export default function PanduanPage() {
                   aria-hidden="true"
                 />
                 <span>
-                  Jika izin kamera terlanjur ditolak, ketuk ikon gembok di bilah
-                  alamat Chrome, pilih Izin, lalu aktifkan Kamera.
+                  Jika izin ditolak, buka pengaturan izin untuk situs ini di browser, izinkan kamera, lalu pilih Coba Lagi.
                 </span>
               </li>
             </ul>

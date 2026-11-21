@@ -62,9 +62,9 @@ const META_PRESET: Record<BeautyFilterPreset, MetaPreset> = {
     kategori: "Pratinjau Hasil Jadi Bab 2",
     judul: "Korektor Warna dan Foundation Merata",
     subjudul:
-      "Korektor hijau dan oranye menyamarkan jerawat serta bekas luka di bawah lapisan foundation kuning langsat yang rata.",
+      "Korektor hijau dan oranye menyamarkan jerawat serta bekas jerawat di bawah lapisan foundation kuning langsat yang rata.",
     fiturUtama: [
-      "Netralisasi kemerahan dan bekas luka otomatis",
+      "Netralisasi kemerahan dan bekas jerawat otomatis",
       "Perataan warna kulit WebGL",
       "Tiga pilihan rona foundation kulit Indonesia",
     ],
@@ -468,7 +468,7 @@ export function BeautyFilterPreview({
                   />
                   <span>
                     Auto-Scan: {hasilScan.jumlahKemerahan} merah,{" "}
-                    {hasilScan.jumlahGelap} gelap/bekas luka
+                    {hasilScan.jumlahGelap} area gelap
                   </span>
                 </span>
               )}

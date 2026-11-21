@@ -1,24 +1,9 @@
+import { persetujuanBerlaku } from "@/lib/persetujuan";
 import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
-import { PESERTA_COOKIE_NAME, verifyPesertaToken } from "@/lib/session";
+import { opsiCookieInstruktur, PESERTA_COOKIE_NAME, verifyPesertaToken } from "@/lib/session";
 
-const PESERTA_PROTECTED_PREFIXES = [
-  "/beranda",
-  "/materi",
-  "/ar",
-  "/galeri",
-  "/praktik",
-  "/tes",
-  "/panduan",
-  "/tentang",
-  "/persetujuan",
-];
-
-function isPesertaProtectedPath(pathname: string): boolean {
-  return PESERTA_PROTECTED_PREFIXES.some(
-    (prefix) => pathname === prefix || pathname.startsWith(`${prefix}/`)
-  );
-}
+import { rutePesertaPribadi } from "@/lib/cakupan-peserta";
 
 async function checkSupabaseUser(request: NextRequest) {
   let response = NextResponse.next({ request });
@@ -29,19 +14,25 @@ async function checkSupabaseUser(request: NextRequest) {
     return { user: null, response };
   }
 
+  const cacheHeaders = new Headers();
   const supabase = createServerClient(supabaseUrl, supabaseAnonKey, {
+    cookieOptions: opsiCookieInstruktur,
     cookies: {
       getAll() {
         return request.cookies.getAll();
       },
-      setAll(cookiesToSet) {
+      setAll(cookiesToSet, headers) {
         cookiesToSet.forEach(({ name, value }) => {
           request.cookies.set(name, value);
         });
+        const cookieSebelumnya = response.cookies.getAll();
+        Object.entries(headers).forEach(([name, value]) => cacheHeaders.set(name, value));
         response = NextResponse.next({ request });
+        cookieSebelumnya.forEach((cookie) => response.cookies.set(cookie));
         cookiesToSet.forEach(({ name, value, options }) => {
           response.cookies.set(name, value, options);
         });
+        cacheHeaders.forEach((value, name) => response.headers.set(name, value));
       },
     },
   });
@@ -77,7 +68,7 @@ export async function middleware(request: NextRequest) {
     const token = request.cookies.get(PESERTA_COOKIE_NAME)?.value;
     const pesertaSession = await verifyPesertaToken(token);
     if (pesertaSession) {
-      const target = pesertaSession.persetujuanAt ? "/beranda" : "/persetujuan";
+      const target = persetujuanBerlaku(pesertaSession) ? "/beranda" : "/persetujuan";
       return NextResponse.redirect(new URL(target, request.url));
     }
 
@@ -88,7 +79,10 @@ export async function middleware(request: NextRequest) {
     if (hasSupabaseCookie) {
       const { user, response } = await checkSupabaseUser(request);
       if (user) {
-        return NextResponse.redirect(new URL("/instruktur", request.url));
+        const redirect = NextResponse.redirect(new URL("/instruktur", request.url));
+        response.cookies.getAll().forEach((cookie) => redirect.cookies.set(cookie));
+        redirect.headers.set("Cache-Control", "private, no-store");
+        return redirect;
       }
       return response;
     }
@@ -97,7 +91,7 @@ export async function middleware(request: NextRequest) {
   }
 
   // 3. Rute peserta terlindungi: wajib punya cookie JWT valid dan sudah menyetujui informed consent
-  if (isPesertaProtectedPath(pathname)) {
+  if (rutePesertaPribadi(pathname)) {
     const token = request.cookies.get(PESERTA_COOKIE_NAME)?.value;
     const session = await verifyPesertaToken(token);
 
@@ -105,11 +99,11 @@ export async function middleware(request: NextRequest) {
       return NextResponse.redirect(new URL("/masuk", request.url));
     }
 
-    if (!session.persetujuanAt && pathname !== "/persetujuan") {
+    if (!persetujuanBerlaku(session) && pathname !== "/persetujuan") {
       return NextResponse.redirect(new URL("/persetujuan", request.url));
     }
 
-    if (session.persetujuanAt && pathname === "/persetujuan") {
+    if (persetujuanBerlaku(session) && pathname === "/persetujuan") {
       return NextResponse.redirect(new URL("/beranda", request.url));
     }
   }

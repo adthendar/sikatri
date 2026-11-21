@@ -1,14 +1,18 @@
 "use client";
 
+import { kepalaPermintaanPeserta } from "@/lib/cakupan-peserta";
+import { usePesertaId } from "@/components/ui/CakupanPeserta";
+
 import React, { useEffect, useState } from "react";
 import Link from "next/link";
+import Image from "next/image";
 import {
   ChevronRight,
+  Images,
   Download,
   Pencil,
   Check,
   X,
-  ScanFace,
   ShieldCheck,
   Award,
   BookOpen,
@@ -16,18 +20,18 @@ import {
 } from "lucide-react";
 import { Header } from "@/components/ui/Header";
 import { Card } from "@/components/ui/Card";
-import { Button } from "@/components/ui/Button";
+import { Button, ButtonLink } from "@/components/ui/Button";
 import { useToast } from "@/components/ui/Toast";
 import {
   bacaNamaPanggilan,
   bacaProgresLokal,
   gabungProgresLokal,
   simpanNamaPanggilan,
-  sinkronkanAntrianProgres,
   usePwaInstall,
   type ProgresLokal,
 } from "@/lib/progres-lokal";
-import type { ProgresMateriServer, StatusTesServer } from "@/lib/konten-types";
+import { evaluasiTercatat } from "@/lib/konten-types";
+import type { ProgresMateriServer, StatusTesServer, PenilaianPraktikPeserta } from "@/lib/konten-types";
 
 export interface SikatriPreview {
   id: string;
@@ -37,7 +41,7 @@ export interface SikatriPreview {
 }
 
 interface BerandaClientProps {
-  totalMateri: number;
+  materiTersedia: string[];
   totalLangkah: number;
   daftarSikatri?: SikatriPreview[];
   kodeUnit?: string;
@@ -45,6 +49,8 @@ interface BerandaClientProps {
 }
 
 interface KontenResponse {
+  materiTersedia?: string[];
+  tautanTes?: Array<{ jenis: string }>;
   angkatan?: {
     nama?: string;
     kodeUnit?: string;
@@ -55,15 +61,18 @@ interface KontenResponse {
     langkah?: Array<{ langkahId: string }>;
     tes?: StatusTesServer[];
     jumlahSesiAR?: number;
+    jumlahSesiARSelesai?: number;
+    penilaianPraktik?: PenilaianPraktikPeserta | null;
   } | null;
 }
 
 export function BerandaClient({
-  totalMateri,
+  materiTersedia: materiTersediaAwal,
   totalLangkah,
   kodeUnit: initialKodeUnit = "S.96KEC01.032.2",
   judulUnit: initialJudulUnit = "Rias Wajah Sikatri (Korektif Kelainan Kulit Wajah)",
 }: BerandaClientProps) {
+  const pesertaId = usePesertaId();
   const { showToast } = useToast();
   const { bisaDipasang, terpasang, pasangAplikasi } = usePwaInstall();
 
@@ -78,18 +87,21 @@ export function BerandaClient({
     tesJenis: [],
     sudahCobaAr: false,
   });
+  const [tesTersedia, setTesTersedia] = useState<string[] | null>(null);
   const [tesMap, setTesMap] = useState<Record<string, StatusTesServer>>({});
-  const [jumlahSesiAr, setJumlahSesiAr] = useState(0);
+  const [jumlahSesiARSelesai, setJumlahSesiARSelesai] = useState(0);
+  const [materiTersedia, setMateriTersedia] = useState(materiTersediaAwal);
+  const [jumlahMateriSelesai, setJumlahMateriSelesai] = useState(0);
+  const [nilaiPraktik, setNilaiPraktik] = useState<number | null>(null);
 
   useEffect(() => {
-    setNamaPanggilan(bacaNamaPanggilan());
-    setProgres(bacaProgresLokal());
+    setNamaPanggilan(bacaNamaPanggilan(pesertaId));
+    setProgres(bacaProgresLokal(pesertaId));
 
-    sinkronkanAntrianProgres().catch(() => {});
-
-    fetch("/api/konten")
+    fetch("/api/konten", { headers: kepalaPermintaanPeserta(pesertaId) })
       .then((res) => (res.ok ? res.json() : null))
       .then((data: KontenResponse | null) => {
+        if (data?.tautanTes) setTesTersedia(data.tautanTes.map(({ jenis }) => jenis));
         if (data?.angkatan?.kodeUnit) setKodeUnit(data.angkatan.kodeUnit);
         if (data?.angkatan?.judulUnit) setJudulUnit(data.angkatan.judulUnit);
         if (data?.progres) {
@@ -98,11 +110,17 @@ export function BerandaClient({
             map[t.jenis] = t;
           }
           setTesMap(map);
-          setJumlahSesiAr(data.progres.jumlahSesiAR ?? 0);
+          setNilaiPraktik(data.progres.penilaianPraktik?.nilai ?? null);
+          setJumlahSesiARSelesai(data.progres.jumlahSesiARSelesai ?? 0);
+          const materiAktif = new Set(data.materiTersedia);
+          if (data.materiTersedia) setMateriTersedia(data.materiTersedia);
+          setJumlahMateriSelesai(data.progres.materi?.filter(
+            ({ materiId, selesai }) => selesai && materiAktif.has(materiId)
+          ).length ?? 0);
 
           setProgres(
-            gabungProgresLokal({
-              materiIds: data.progres.materi?.map((m) => m.materiId) ?? [],
+            gabungProgresLokal(pesertaId, {
+              materiIds: data.progres.materi?.filter((m) => materiAktif.has(m.materiId)).map((m) => m.materiId) ?? [],
               langkahIds: data.progres.langkah?.map((l) => l.langkahId) ?? [],
               tesJenis: data.progres.tes?.map((t) => t.jenis) ?? [],
               sudahCobaAr: (data.progres.jumlahSesiAR ?? 0) > 0,
@@ -111,36 +129,69 @@ export function BerandaClient({
         }
       })
       .catch(() => {});
-  }, []);
+  }, [pesertaId]);
 
   const pretestStatus = tesMap["PRETEST"];
   const posttestStatus = tesMap["POSTTEST"];
   const literasiStatus = tesMap["ANGKET_LITERASI_DIGITAL"];
   const efikasiStatus = tesMap["ANGKET_EFIKASI_DIRI"];
 
-  const pretestSelesai =
-    Boolean(pretestStatus?.selesaiAt) || progres.tesJenis.includes("PRETEST");
-  const jumlahMateriDibuka = Math.min(progres.materiIds.length, totalMateri);
-  const materiSelesai = totalMateri > 0 && jumlahMateriDibuka >= totalMateri;
-  const arSelesai = progres.sudahCobaAr || jumlahSesiAr > 0;
-  const praktikDanPosttestSelesai =
-    Boolean(posttestStatus?.selesaiAt) ||
-    progres.tesJenis.includes("POSTTEST") ||
-    (totalLangkah > 0 && progres.langkahIds.length >= totalLangkah);
+  const pretestSelesai = evaluasiTercatat(pretestStatus);
+  const posttestSelesai = evaluasiTercatat(posttestStatus);
+  const totalMateri = materiTersedia.length;
+  const jumlahMateriDibuka = materiTersedia.filter((id) => progres.materiIds.includes(id)).length;
+  const materiSelesai = totalMateri > 0 && jumlahMateriSelesai >= totalMateri;
+  const arSelesai = jumlahSesiARSelesai > 0;
+  const checklistSelesai = totalLangkah > 0 && progres.langkahIds.length >= totalLangkah;
+  const praktikSelesai = nilaiPraktik !== null;
 
-  const totalLangkahSelesai = [
-    pretestSelesai,
-    materiSelesai,
-    arSelesai,
-    praktikDanPosttestSelesai,
-  ].filter(Boolean).length;
+  const tahapBelajar = [pretestSelesai, materiSelesai, arSelesai, praktikSelesai, posttestSelesai];
+  const totalLangkahSelesai = tahapBelajar.filter(Boolean).length;
+  const persenProgres = Math.round((totalLangkahSelesai / tahapBelajar.length) * 100);
 
-  const persenProgres = Math.round((totalLangkahSelesai / 4) * 100);
+  const pretestTersedia = tesTersedia?.includes("PRETEST") ?? true;
+  const posttestTersedia = tesTersedia?.includes("POSTTEST") ?? true;
+  const daftarLangkah = [
+    {
+      href: "/tes", judul: "Pretest", tindakan: "Kerjakan pretest",
+      keterangan: "Cek pemahaman awal sebelum mulai belajar.",
+      perlu: pretestTersedia && !pretestSelesai, selesai: pretestSelesai,
+      status: pretestStatus?.nilai == null
+        ? (!pretestTersedia ? "Belum tersedia" : progres.tesJenis.includes("PRETEST") ? "Sudah dibuka" : "Belum")
+        : "Selesai (" + Math.round(pretestStatus.nilai) + "/100)",
+    },
+    {
+      href: "/materi", judul: "Pelajari Materi", tindakan: "Lanjutkan materi",
+      keterangan: "Pelajari contoh koreksi dan kerjakan kuis singkat.",
+      perlu: totalMateri > 0 && !materiSelesai, selesai: materiSelesai,
+      status: totalMateri > 0 ? jumlahMateriSelesai + "/" + totalMateri + " selesai" : "Belum tersedia",
+    },
+    {
+      href: "/ar", judul: "Coba Sikatri di AR", tindakan: "Coba di Studio AR",
+      keterangan: "Lihat letak produk koreksi di wajahmu sendiri.",
+      perlu: !arSelesai, selesai: arSelesai, status: arSelesai ? "Selesai" : "Belum",
+    },
+    {
+      href: "/praktik", judul: "Praktik pada Model", tindakan: "Lanjutkan praktik",
+      keterangan: "Coba pada model dan centang tiap langkah yang sudah dilakukan.",
+      perlu: totalLangkah > 0 && !checklistSelesai && !praktikSelesai, selesai: praktikSelesai,
+      status: praktikSelesai ? "Dinilai" : checklistSelesai ? "Menunggu nilai" : "Belum",
+    },
+    {
+      href: "/tes", judul: "Posttest", tindakan: "Kerjakan posttest",
+      keterangan: "Cek pemahamanmu setelah praktik.",
+      perlu: posttestTersedia && !posttestSelesai, selesai: posttestSelesai,
+      status: posttestSelesai ? "Selesai" : posttestTersedia ? "Belum" : "Belum tersedia",
+    },
+  ];
+  const langkahBerikutnya = daftarLangkah.find(({ perlu }) => perlu) ?? {
+    href: "/tes", tindakan: "Lihat hasil belajar", keterangan: "Buka nilai tes dan lihat angket yang masih perlu diisi.",
+  };
 
   const handleSimpanNama = (e: React.FormEvent) => {
     e.preventDefault();
     const bersih = draftNama.trim();
-    simpanNamaPanggilan(bersih);
+    simpanNamaPanggilan(pesertaId, bersih);
     setNamaPanggilan(bersih);
     setEditNama(false);
     showToast("Nama sapaan tersimpan di HP ini", "success");
@@ -168,9 +219,9 @@ export function BerandaClient({
         {/* Kartu Header Workspace Editorial */}
         <section
           aria-label="Ringkasan belajar"
-          className="rounded-xl border border-utama-gelap bg-utama-gelap p-5 sm:p-7 text-white"
+          className="rounded-2xl border border-utama-gelap bg-utama-gelap p-5 text-white sm:p-7 [&_:focus-visible]:outline-white"
         >
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-end">
+          <div className="grid grid-cols-1 gap-5 lg:grid-cols-12 lg:items-center">
             <div className="lg:col-span-7 space-y-3">
               {editNama ? (
                 <form
@@ -179,12 +230,13 @@ export function BerandaClient({
                 >
                   <input
                     type="text"
+                    aria-label="Nama panggilan"
                     value={draftNama}
                     onChange={(e) => setDraftNama(e.target.value)}
                     placeholder="Nama panggilan (opsional)"
                     maxLength={40}
                     autoFocus
-                    className="min-h-[44px] flex-1 rounded-lg border border-white/25 bg-white/15 px-3 text-sm text-white placeholder:text-white/70 focus:bg-white/20 focus:outline-none"
+                    className="min-h-[44px] min-w-0 flex-1 rounded-lg border border-white/70 bg-white/15 px-3 text-base text-white placeholder:text-white/90 focus:bg-white/20 focus-visible:outline-white"
                   />
                   <button
                     type="submit"
@@ -203,7 +255,7 @@ export function BerandaClient({
                   </button>
                 </form>
               ) : (
-                <div className="flex flex-wrap items-center gap-2.5 text-xs">
+                <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
                   <span className="font-semibold text-white/95">
                     Halo, {namaPanggilan || "Peserta"}
                   </span>
@@ -214,7 +266,7 @@ export function BerandaClient({
                       setEditNama(true);
                     }}
                     aria-label="Ubah nama panggilan"
-                    className="inline-flex min-h-[32px] items-center gap-1 rounded-md border border-white/25 bg-white/10 px-2.5 py-1 text-xs font-medium text-white/90 hover:bg-white/20 transition-colors cursor-pointer"
+                    className="inline-flex min-h-[44px] items-center gap-1 rounded-md border border-white/25 bg-white/10 px-2.5 py-1 text-xs font-medium text-white/90 hover:bg-white/20 transition-colors cursor-pointer"
                   >
                     <Pencil className="h-3 w-3" aria-hidden="true" />
                     <span>Ubah sapaan</span>
@@ -226,85 +278,64 @@ export function BerandaClient({
                 <p className="text-xs font-medium text-white/80">
                   Unit SKKNI {kodeUnit} · UPT BLK Jember
                 </p>
-                <h2 className="mt-1 font-judul text-2xl sm:text-3xl font-bold leading-tight">
+                <h1 className="mt-1 font-judul text-3xl font-bold leading-tight sm:text-4xl">
                   Rias Wajah Sikatri
-                </h2>
+                </h1>
                 <p className="mt-1 text-xs sm:text-sm text-white/85 max-w-xl">
                   {judulUnit}
                 </p>
               </div>
 
               <div className="pt-1 max-w-lg">
-                <div className="flex items-center justify-between text-xs font-semibold text-white/95 tabular-nums">
+                <div className="flex flex-wrap items-center justify-between gap-1 text-sm font-semibold text-white tabular-nums">
                   <span>Progres belajar</span>
                   <span>
-                    {totalLangkahSelesai} dari 4 tahap ({persenProgres}%)
+                    {totalLangkahSelesai} dari {tahapBelajar.length} tahap ({persenProgres}%)
                   </span>
                 </div>
                 <div
                   role="progressbar"
                   aria-valuenow={totalLangkahSelesai}
                   aria-valuemin={0}
-                  aria-valuemax={4}
+                  aria-valuemax={tahapBelajar.length}
                   aria-label="Progres belajar"
                   className="mt-2 h-2 w-full overflow-hidden rounded-full bg-white/20"
                 >
                   <div
                     className="h-full rounded-full bg-white transition-all duration-300"
-                    style={{ width: `${Math.max(persenProgres, 6)}%` }}
+                    style={{ width: `${persenProgres}%` }}
                   />
                 </div>
               </div>
             </div>
 
-            {/* 4 Metrik Ringkas */}
-            <div className="lg:col-span-5 grid grid-cols-2 gap-2.5 tabular-nums">
-              <div className="rounded-lg border border-white/15 bg-white/10 p-3">
-                <p className="text-[11px] font-medium text-white/80">
-                  Nilai Pretest
-                </p>
-                <p className="mt-1 text-xl font-bold">
-                  {pretestStatus?.nilai != null
-                    ? `${Math.round(pretestStatus.nilai)}`
-                    : "Belum"}
-                </p>
-              </div>
-              <div className="rounded-lg border border-white/15 bg-white/10 p-3">
-                <p className="text-[11px] font-medium text-white/80">
-                  Materi Dibuka
-                </p>
-                <p className="mt-1 text-xl font-bold">
-                  {jumlahMateriDibuka}/{totalMateri}
-                </p>
-              </div>
-              <div className="rounded-lg border border-white/15 bg-white/10 p-3">
-                <p className="text-[11px] font-medium text-white/80">
-                  Sesi AR
-                </p>
-                <p className="mt-1 text-xl font-bold">{jumlahSesiAr}</p>
-              </div>
-              <div className="rounded-lg border border-white/15 bg-white/10 p-3">
-                <p className="text-[11px] font-medium text-white/80">
-                  Nilai Posttest
-                </p>
-                <p className="mt-1 text-xl font-bold">
-                  {posttestStatus?.nilai != null
-                    ? `${Math.round(posttestStatus.nilai)}`
-                    : "Belum"}
-                </p>
-              </div>
-            </div>
+            <section aria-label="Langkah berikutnya" className="rounded-xl bg-permukaan p-4 text-teks lg:col-span-5 [&_:focus-visible]:outline-utama-gelap">
+              <p className="text-sm font-semibold text-utama">Langkah berikutnya</p>
+              <p className="mt-1 text-sm text-teks-redup">{langkahBerikutnya.keterangan}</p>
+              <Link href={langkahBerikutnya.href} className="mt-3 flex min-h-12 items-center justify-between gap-2 rounded-lg bg-utama px-4 py-2 font-semibold text-white hover:bg-utama-gelap">
+                {langkahBerikutnya.tindakan} <ChevronRight aria-hidden="true" className="h-5 w-5 shrink-0" />
+              </Link>
+            </section>
           </div>
         </section>
 
         {/* Layout 12-Kolom Editorial Desktop / Stacked Mobile */}
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+            <section aria-label="Galeri hasil" className="min-w-0 overflow-hidden rounded-xl border border-garis bg-permukaan lg:col-start-9 lg:col-span-4 lg:row-start-1">
+              <div className="p-4">
+                <h2 className="font-judul text-xl font-bold">Foto hasilmu</h2>
+                <p className="mt-1 text-sm text-teks-redup">Lihat foto yang kamu simpan dari Studio AR di HP ini.</p>
+                <Link href="/galeri" className="mt-2 inline-flex min-h-11 items-center gap-2 rounded-lg font-semibold text-utama-gelap hover:underline">
+                  <Images aria-hidden="true" className="h-5 w-5" /> Buka Galeri
+                </Link>
+              </div>
+            </section>
           {/* Kolom Utama: 4 Tahap Belajar */}
           <section
             aria-label="Langkah belajarmu"
-            className="lg:col-span-8 space-y-3.5"
+            className="space-y-3.5 lg:col-start-1 lg:col-span-8 lg:row-start-1 lg:row-span-2"
           >
-            <div className="flex items-center justify-between">
+            <div className="flex flex-wrap items-center justify-between gap-2">
               <h2 className="font-isi text-base font-bold text-teks">
                 Langkah belajarmu
               </h2>
@@ -314,156 +345,38 @@ export function BerandaClient({
               </span>
             </div>
 
-            <div className="space-y-3">
-              {/* Tahap 1: Pretest */}
-              <article>
-                <Link href="/tes" className="block">
-                  <Card interactive className="flex items-center gap-4">
-                    <div
-                      className={[
-                        "flex h-10 w-10 shrink-0 items-center justify-center rounded-lg text-sm font-bold tabular-nums",
-                        pretestSelesai
-                          ? "bg-sukses-muda text-sukses"
-                          : "bg-latar border border-garis text-teks-redup",
-                      ].join(" ")}
-                    >
-                      1
-                    </div>
-                    <div className="min-w-0 flex-1">
-                      <p className="font-bold text-teks">Pretest</p>
-                      <p className="text-xs text-teks-redup">
-                        Kerjakan asesmen awal kompetensi sebelum mempelajari
-                        materi
-                      </p>
-                    </div>
-                    <span
-                      className={[
-                        "shrink-0 rounded-md px-2.5 py-1 text-xs font-semibold tabular-nums",
-                        pretestSelesai
-                          ? "bg-sukses-muda text-sukses"
-                          : "bg-latar text-teks-redup",
-                      ].join(" ")}
-                    >
-                      {pretestStatus?.nilai != null
-                        ? `Selesai · ${Math.round(pretestStatus.nilai)}`
-                        : pretestSelesai
-                          ? "Selesai"
-                          : "Belum"}
+            <ol className="space-y-3">
+              {daftarLangkah.map((langkah, indeks) => (
+                <li key={langkah.judul}>
+                  <Link href={langkah.href}
+                    className="grid min-h-11 grid-cols-[auto_minmax(0,1fr)] items-start gap-x-3 gap-y-2 rounded-xl border border-garis bg-permukaan p-3 hover:border-utama sm:grid-cols-[auto_minmax(0,1fr)_auto] sm:items-center sm:p-4">
+                    <span aria-hidden="true" className={`row-span-2 flex h-9 w-9 items-center justify-center rounded-lg text-sm font-bold
+                      ${langkah.selesai ? "bg-sukses-muda text-sukses" : "bg-latar text-teks-redup"} sm:row-span-1`}>
+                      {indeks + 1}
                     </span>
-                  </Card>
-                </Link>
-              </article>
-
-              {/* Tahap 2: Pelajari Materi */}
-              <article>
-                <Link href="/materi" className="block">
-                  <Card interactive className="flex items-center gap-4">
-                    <div
-                      className={[
-                        "flex h-10 w-10 shrink-0 items-center justify-center rounded-lg text-sm font-bold tabular-nums",
-                        materiSelesai
-                          ? "bg-sukses-muda text-sukses"
-                          : "bg-latar border border-garis text-teks-redup",
-                      ].join(" ")}
-                    >
-                      2
-                    </div>
-                    <div className="min-w-0 flex-1">
-                      <p className="font-bold text-teks">Pelajari Materi</p>
-                      <p className="text-xs text-teks-redup">
-                        Modul kelainan kulit, korektor warna, foundation,
-                        shading, highlight, dan bedak
-                      </p>
-                    </div>
-                    <span
-                      className={[
-                        "shrink-0 rounded-md px-2.5 py-1 text-xs font-semibold tabular-nums",
-                        materiSelesai
-                          ? "bg-sukses-muda text-sukses"
-                          : "bg-latar text-teks-redup",
-                      ].join(" ")}
-                    >
-                      {jumlahMateriDibuka}/{totalMateri}
+                    <span className="min-w-0">
+                      <span className="block font-bold text-teks">{langkah.judul}</span>
+                      <span className="block text-sm text-teks-redup">
+                        {langkah.href === "/materi" ? jumlahMateriDibuka + "/" + totalMateri + " modul dibuka" : langkah.keterangan}
+                      </span>
                     </span>
-                  </Card>
-                </Link>
-              </article>
-
-              {/* Tahap 3: Coba Sikatri di AR */}
-              <article>
-                <Link href="/ar" className="block">
-                  <Card
-                    highlighted
-                    interactive
-                    className="flex items-center gap-4"
-                  >
-                    <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-utama text-sm font-bold text-white tabular-nums">
-                      3
-                    </div>
-                    <div className="min-w-0 flex-1">
-                      <div className="flex items-center gap-1.5">
-                        <p className="font-bold text-teks">
-                          Coba Sikatri di AR
-                        </p>
-                        <ScanFace
-                          className="h-4 w-4 text-utama shrink-0"
-                          aria-hidden="true"
-                        />
-                      </div>
-                      <p className="text-xs text-teks-redup">
-                        Filter AR 8 tahap korektif kelainan kulit dengan
-                        panduan zona dan split Sebelum vs Sesudah
-                      </p>
-                    </div>
-                    <ChevronRight
-                      className="h-5 w-5 shrink-0 text-utama"
-                      aria-hidden="true"
-                    />
-                  </Card>
-                </Link>
-              </article>
-
-              {/* Tahap 4: Praktik dan Posttest */}
-              <article>
-                <Link href="/praktik" className="block">
-                  <Card interactive className="flex items-center gap-4">
-                    <div
-                      className={[
-                        "flex h-10 w-10 shrink-0 items-center justify-center rounded-lg text-sm font-bold tabular-nums",
-                        praktikDanPosttestSelesai
-                          ? "bg-sukses-muda text-sukses"
-                          : "bg-latar border border-garis text-teks-redup",
-                      ].join(" ")}
-                    >
-                      4
-                    </div>
-                    <div className="min-w-0 flex-1">
-                      <p className="font-bold text-teks">
-                        Praktik dan Posttest
-                      </p>
-                      <p className="text-xs text-teks-redup">
-                        Ikuti checklist praktik dengan model lalu selesaikan
-                        Posttest
-                      </p>
-                    </div>
-                    <span
-                      className={[
-                        "shrink-0 rounded-md px-2.5 py-1 text-xs font-semibold",
-                        praktikDanPosttestSelesai
-                          ? "bg-sukses-muda text-sukses"
-                          : "bg-latar text-teks-redup",
-                      ].join(" ")}
-                    >
-                      {praktikDanPosttestSelesai ? "Selesai" : "Belum"}
+                    <span className={`col-start-2 max-w-full justify-self-start rounded-md px-2 py-1 text-sm font-semibold sm:col-start-auto sm:justify-self-end
+                      ${langkah.selesai ? "bg-sukses-muda text-sukses" : "bg-latar text-teks-redup"}`}>
+                      {langkah.status}
                     </span>
-                  </Card>
-                </Link>
-              </article>
-            </div>
+                  </Link>
+                </li>
+              ))}
+            </ol>
           </section>
 
           {/* Kolom Samping: Quick Launch AR 8 Tahap, Ringkasan Angket & PWA */}
-          <aside className="lg:col-span-4 space-y-4">
+          <aside className="space-y-4 lg:col-start-9 lg:col-span-4 lg:row-start-2">
+            <details className="overflow-hidden rounded-xl border border-garis bg-permukaan">
+              <summary className="min-h-11 px-4 py-3 font-semibold text-teks">Contoh sebelum dan sesudah</summary>
+              <Image src="/materi/before-after-bab3-final.jpg" alt="Wajah model sebelum koreksi di kiri dan hasil rias di kanan"
+                width={1376} height={768} sizes="(max-width: 1024px) 100vw, 360px" className="h-auto w-full" />
+            </details>
             {/* Pintasan Cepat Tahapan Filter AR Korektif 8 Tahap */}
             <Card padding="md" className="space-y-3">
               <div className="flex items-center justify-between">
@@ -472,7 +385,7 @@ export function BerandaClient({
                 </h3>
                 <Link
                   href="/ar"
-                  className="text-xs font-semibold text-utama hover:underline"
+                  className="inline-flex min-h-11 items-center text-sm font-semibold text-utama hover:underline"
                 >
                   Buka AR
                 </Link>
@@ -554,7 +467,7 @@ export function BerandaClient({
                   <span className="text-teks-redup">Angket Literasi Digital</span>
                   <span
                     className={
-                      literasiStatus?.selesaiAt
+                      evaluasiTercatat(literasiStatus)
                         ? "font-bold text-sukses"
                         : "text-teks-redup"
                     }
@@ -568,7 +481,7 @@ export function BerandaClient({
                   <span className="text-teks-redup">Angket Efikasi Diri</span>
                   <span
                     className={
-                      efikasiStatus?.selesaiAt
+                      evaluasiTercatat(efikasiStatus)
                         ? "font-bold text-sukses"
                         : "text-teks-redup"
                     }
@@ -580,17 +493,15 @@ export function BerandaClient({
                 </div>
               </div>
 
-              <Link href="/tes" className="block">
-                <Button
-                  type="button"
-                  variant="soft"
-                  size="sm"
-                  fullWidth
-                  leftIcon={<Award className="h-4 w-4" />}
-                >
-                  Buka Halaman Evaluasi
-                </Button>
-              </Link>
+              <ButtonLink
+                href="/tes"
+                variant="soft"
+                size="sm"
+                fullWidth
+                leftIcon={<Award className="h-4 w-4" aria-hidden="true" />}
+              >
+                Buka Halaman Evaluasi
+              </ButtonLink>
             </Card>
 
             {/* Tombol Pasang di HP (FR-07) */}

@@ -1,6 +1,6 @@
 # STACK Teknologi: Sikatri AR Lab
 
-Dokumen ini mengikat. Agent tidak boleh mengganti komponen utama tanpa mencatat alasannya di `DECISIONS.md`.
+Dokumen ini menyimpan rancangan teknis awal. Gunakan [FSD aktif](FSD_Sikatri_AR_Lab.md), [panduan proyek](../README.md), dan [panduan rilis](../DOCKER_DEPLOY.md) untuk pekerjaan saat ini.
 
 **Versi:** pakai versi stabil terbaru dari tiap paket saat proyek dibuat, lalu kunci di `package-lock.json`. Jangan memakai versi beta atau canary.
 

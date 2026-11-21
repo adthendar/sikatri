@@ -18,8 +18,7 @@ export default function OfflineFallbackPage() {
             Tidak ada koneksi internet
           </h1>
           <p className="text-sm leading-relaxed text-teks-redup">
-            Halaman ini belum tersimpan di HP kamu. Sambungkan internet lalu coba
-            muat ulang, atau kembali ke halaman yang sudah pernah dibuka.
+            Sambungkan internet, lalu muat ulang untuk melanjutkan. Perubahan yang dibuat pada halaman yang masih terbuka akan disinkronkan saat akunmu kembali online.
           </p>
         </div>
         <div className="flex flex-col gap-2.5 pt-2">
@@ -31,14 +30,8 @@ export default function OfflineFallbackPage() {
           >
             Coba Muat Ulang
           </Button>
-          <Link href="/beranda" className="w-full">
-            <Button
-              variant="secondary"
-              fullWidth
-              leftIcon={<Home className="h-4 w-4" />}
-            >
-              Kembali ke Beranda
-            </Button>
+          <Link href="/beranda" className="flex min-h-12 items-center justify-center gap-2 rounded-lg border border-utama bg-permukaan px-4 py-2 font-semibold text-utama hover:bg-utama-muda">
+            <Home className="h-4 w-4" aria-hidden="true" /> Kembali ke Beranda
           </Link>
         </div>
       </Card>

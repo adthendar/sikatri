@@ -1,9 +1,9 @@
+import { rutePesertaPribadi } from "@/lib/cakupan-peserta";
 import { defaultCache } from "@serwist/next/worker";
 import type { PrecacheEntry, RuntimeCaching, SerwistGlobalConfig } from "serwist";
 import {
   CacheFirst,
   ExpirationPlugin,
-  NetworkFirst,
   NetworkOnly,
   Serwist,
 } from "serwist";
@@ -24,7 +24,10 @@ const sikatriRuntimeCaching: RuntimeCaching[] = [
       url.pathname.startsWith("/api/progres/") ||
       url.pathname.startsWith("/api/ar/") ||
       url.pathname.startsWith("/api/instruktur/") ||
-      url.pathname.startsWith("/instruktur/ekspor"),
+      url.pathname === "/api/konten" ||
+      rutePesertaPribadi(url.pathname) ||
+      url.pathname === "/instruktur" ||
+      url.pathname.startsWith("/instruktur/"),
     handler: new NetworkOnly(),
   },
   // Model MediaPipe & WASM di-cache saat pertama kali dipakai di halaman AR (CacheFirst, 30 hari)
@@ -57,20 +60,6 @@ const sikatriRuntimeCaching: RuntimeCaching[] = [
       ],
     }),
   },
-  // API baca konten peserta (NetworkFirst dengan fallback cache saat offline)
-  {
-    matcher: ({ url }) => url.pathname === "/api/konten",
-    handler: new NetworkFirst({
-      cacheName: "sikatri-konten-api",
-      networkTimeoutSeconds: 4,
-      plugins: [
-        new ExpirationPlugin({
-          maxEntries: 8,
-          maxAgeSeconds: 60 * 60 * 24 * 7,
-        }),
-      ],
-    }),
-  },
   // Strategi bawaan Next.js untuk halaman, RSC, font, CSS, dan bundel JS
   ...defaultCache,
 ];
@@ -94,3 +83,25 @@ const serwist = new Serwist({
 });
 
 serwist.addEventListeners();
+
+self.addEventListener("activate", (event) => {
+  event.waitUntil(
+    (async () => {
+      await caches.delete("sikatri-konten-api");
+      for (const cacheName of await caches.keys()) {
+        const cache = await caches.open(cacheName);
+        for (const request of await cache.keys()) {
+          const url = new URL(request.url);
+          if (
+            url.origin === self.location.origin &&
+            (url.pathname === "/instruktur" ||
+              url.pathname.startsWith("/instruktur/") ||
+              rutePesertaPribadi(url.pathname))
+          ) {
+            await cache.delete(request);
+          }
+        }
+      }
+    })()
+  );
+});

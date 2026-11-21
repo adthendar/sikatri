@@ -1,18 +1,19 @@
 import type { Metadata, Viewport } from "next";
-import { Playfair_Display, Plus_Jakarta_Sans } from "next/font/google";
+import localFont from "next/font/local";
 import { ToastProvider } from "@/components/ui/Toast";
 import "./globals.css";
 
-const playfairDisplay = Playfair_Display({
-  subsets: ["latin"],
-  weight: ["600", "700"],
+const playfairDisplay = localFont({
+  src: "./fonts/playfair-display-latin.woff2",
+  weight: "400 900",
+  adjustFontFallback: "Times New Roman",
   variable: "--font-playfair",
   display: "swap",
 });
 
-const plusJakartaSans = Plus_Jakarta_Sans({
-  subsets: ["latin"],
-  weight: ["400", "500", "600", "700"],
+const plusJakartaSans = localFont({
+  src: "./fonts/plus-jakarta-sans-latin.woff2",
+  weight: "200 800",
   variable: "--font-jakarta",
   display: "swap",
 });
@@ -23,7 +24,7 @@ export const metadata: Metadata = {
     template: "%s | Sikatri AR Lab",
   },
   description:
-    "Media hybrid Genially dan AR rias wajah sikatri berbasis web untuk pelatihan Tata Kecantikan UPT BLK Jember.",
+    "Aplikasi belajar rias wajah korektif dengan materi, latihan kamera, praktik, dan tes untuk pelatihan Tata Kecantikan UPT BLK Jember.",
   applicationName: "Sikatri AR Lab",
   icons: {
     icon: [
@@ -43,11 +44,9 @@ export const metadata: Metadata = {
 };
 
 export const viewport: Viewport = {
-  themeColor: "#B4536A",
+  themeColor: "#9F415A",
   width: "device-width",
   initialScale: 1,
-  maximumScale: 1,
-  userScalable: false,
   viewportFit: "cover",
 };
 
@@ -61,6 +60,9 @@ export default function RootLayout({
       lang="id"
       className={`${playfairDisplay.variable} ${plusJakartaSans.variable}`}
     >
+      <head>
+        <link rel="manifest" href="/manifest.webmanifest" />
+      </head>
       <body className="bg-latar text-teks font-isi antialiased">
         <ToastProvider>{children}</ToastProvider>
       </body>

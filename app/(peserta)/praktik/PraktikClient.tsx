@@ -1,5 +1,11 @@
 "use client";
 
+import { kepalaPermintaanPeserta } from "@/lib/cakupan-peserta";
+import { TAHAP_BELAJAR } from "@/lib/tahap-belajar";
+import type { IndeksTahapSikatri } from "@/components/ar/anchors";
+import type { PenilaianPraktikPeserta } from "@/lib/konten-types";
+import { usePesertaId } from "@/components/ui/CakupanPeserta";
+
 import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import { Check, ScanFace, Clock, ShieldAlert, Wrench } from "lucide-react";
@@ -33,19 +39,22 @@ export function PraktikClient({
 }: {
   daftarLangkah: LangkahItem[];
 }) {
+  const pesertaId = usePesertaId();
   const [selesaiIds, setSelesaiIds] = useState<string[]>([]);
+  const [penilaian, setPenilaian] = useState<PenilaianPraktikPeserta | null>(null);
 
   useEffect(() => {
-    setSelesaiIds(bacaProgresLokal().langkahIds);
+    setSelesaiIds(bacaProgresLokal(pesertaId).langkahIds);
 
-    fetch("/api/konten")
+    fetch("/api/konten", { headers: kepalaPermintaanPeserta(pesertaId) })
       .then((res) => (res.ok ? res.json() : null))
       .then(
         (
-          data: { progres?: { langkah?: Array<{ langkahId: string }> } | null } | null
+          data: { progres?: { langkah?: Array<{ langkahId: string }>; penilaianPraktik?: PenilaianPraktikPeserta | null } | null } | null
         ) => {
+          setPenilaian(data?.progres?.penilaianPraktik ?? null);
           if (data?.progres?.langkah) {
-            const gabungan = gabungProgresLokal({
+            const gabungan = gabungProgresLokal(pesertaId, {
               langkahIds: data.progres.langkah.map((l) => l.langkahId),
             });
             setSelesaiIds(gabungan.langkahIds);
@@ -53,14 +62,14 @@ export function PraktikClient({
         }
       )
       .catch(() => {});
-  }, []);
+  }, [pesertaId]);
 
   const handleToggle = (langkahId: string) => {
     const sudah = selesaiIds.includes(langkahId);
     const baru = !sudah;
-    const updated = toggleLangkahLokal(langkahId, baru);
+    const updated = toggleLangkahLokal(pesertaId, langkahId, baru);
     setSelesaiIds(updated.langkahIds);
-    kirimAtauAntreProgres("/api/progres/langkah", {
+    kirimAtauAntreProgres(pesertaId, "/api/progres/langkah", {
       langkahId,
       selesai: baru,
     }).catch(() => {});
@@ -84,6 +93,13 @@ export function PraktikClient({
       />
 
       <main className="mx-auto max-w-md md:max-w-5xl px-4 md:px-6 pt-4 pb-10 space-y-6 animate-fade-up">
+        {penilaian && (
+          <Card padding="md">
+            <h2 className="font-semibold">Hasil praktik dari instruktur</h2>
+            <p className="font-bold text-lg">{penilaian.nilai}/100</p>
+            <p className="mt-2 text-sm text-teks-redup whitespace-pre-wrap">{penilaian.catatan}</p>
+          </Card>
+        )}
         <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between border-b border-garis pb-4">
           <div>
             <p className="text-xs font-bold uppercase tracking-wider text-utama">
@@ -125,8 +141,9 @@ export function PraktikClient({
               return (
                 <Card
                   key={langkah.id}
+                  id={"langkah-" + langkah.urutan}
                   padding="md"
-                  className="flex flex-col justify-between space-y-4"
+                  className="scroll-mt-20 flex flex-col justify-between space-y-4"
                 >
                   <div className="space-y-3.5">
                     <div className="flex items-start gap-3">
@@ -157,6 +174,13 @@ export function PraktikClient({
                         </p>
                       </div>
                     </div>
+
+                    {langkah.urutan >= 1 && langkah.urutan <= 8 && (
+                      <p className="rounded-lg bg-latar p-3 text-sm">
+                        <strong>Tugas pada model </strong>
+                        {TAHAP_BELAJAR[(langkah.urutan - 1) as IndeksTahapSikatri].tugas}
+                      </p>
+                    )}
 
                     {/* Alat dan Bahan */}
                     {langkah.alatBahan && langkah.alatBahan.length > 0 && (
@@ -229,7 +253,7 @@ export function PraktikClient({
 
                     {(langkah.sikatri || langkah.urutan <= 8) && (
                       <Link
-                        href={`/ar?tahap=${Math.max(0, Math.min(7, langkah.urutan - 1))}`}
+                        href={"/ar?tahap=" + Math.max(0, Math.min(7, langkah.urutan - 1)) + "&kembaliPraktik=" + langkah.urutan}
                         className="inline-flex min-h-[44px] shrink-0 items-center gap-1.5 rounded-lg bg-utama-muda px-3.5 py-2 text-xs font-bold text-utama hover:bg-utama-muda/80 transition-colors"
                       >
                         <ScanFace

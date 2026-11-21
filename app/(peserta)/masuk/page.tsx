@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useState } from "react";
-import { useRouter } from "next/navigation";
+import Image from "next/image";
 import {
   KeyRound,
   UserCheck,
@@ -13,7 +13,6 @@ import {
 import { Button } from "@/components/ui/Button";
 
 export default function MasukTerpaduPage() {
-  const router = useRouter();
   const [identifier, setIdentifier] = useState("");
   const [password, setPassword] = useState("");
   const [tampilSandi, setTampilSandi] = useState(false);
@@ -70,16 +69,10 @@ export default function MasukTerpaduPage() {
         return;
       }
 
-      if (data.redirectTo) {
-        router.push(data.redirectTo);
-      } else if (data.role === "INSTRUKTUR") {
-        router.push("/instruktur");
-      } else if (data.butuhPersetujuan) {
-        router.push("/persetujuan");
-      } else {
-        router.push("/beranda");
-      }
-      router.refresh();
+      const tujuan = data.redirectTo ?? (data.role === "INSTRUKTUR"
+        ? "/instruktur"
+        : data.butuhPersetujuan ? "/persetujuan" : "/beranda");
+      window.location.replace(tujuan);
     } catch {
       setErrorMsg(
         "Tidak dapat terhubung ke server. Periksa koneksi internet lalu coba lagi."
@@ -90,7 +83,7 @@ export default function MasukTerpaduPage() {
   };
 
   return (
-    <main className="min-h-dvh bg-latar flex items-center justify-center px-4 py-10 sm:px-6 lg:px-8">
+    <main className="flex min-h-dvh items-center justify-center bg-latar px-4 py-6 sm:px-6 sm:py-10 lg:px-8">
       <div className="w-full max-w-4xl grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-12 items-center">
         {/* Panel Identitas Lembaga (Desktop) */}
         <section
@@ -122,26 +115,19 @@ export default function MasukTerpaduPage() {
             </p>
           </div>
 
-          <dl className="divide-y divide-garis border-y border-garis text-sm">
-            <div className="py-3.5 flex items-baseline justify-between gap-4">
-              <dt className="font-semibold text-teks">Simulasi AR 8 Tahap</dt>
-              <dd className="text-xs text-teks-redup text-right">
-                Primer, korektor, foundation, shading, highlight, bedak
-              </dd>
-            </div>
-            <div className="py-3.5 flex items-baseline justify-between gap-4">
-              <dt className="font-semibold text-teks">Privasi Kamera Lokal</dt>
-              <dd className="text-xs text-teks-redup text-right">
-                Diproses di perangkat, foto tidak dikirim ke server
-              </dd>
-            </div>
-            <div className="py-3.5 flex items-baseline justify-between gap-4">
-              <dt className="font-semibold text-teks">Evaluasi Terpadu</dt>
-              <dd className="text-xs text-teks-redup text-right">
-                Pretest, kuis modul, praktik, posttest, dan rapor instruktur
-              </dd>
-            </div>
-          </dl>
+          <figure className="overflow-hidden rounded-2xl border border-garis bg-permukaan">
+            <Image
+              src="/materi/before-after-bab3-final.jpg"
+              alt="Model sebelum koreksi di kiri dan sesudah rias korektif di kanan"
+              width={1376}
+              height={768}
+              sizes="420px"
+              className="h-auto w-full"
+            />
+            <figcaption className="border-t border-garis px-4 py-3 text-sm text-teks-redup">
+              Contoh rias korektif sebelum dan sesudah
+            </figcaption>
+          </figure>
         </section>
 
         {/* Form Masuk Terpadu (Peserta & Instruktur) */}
@@ -163,25 +149,25 @@ export default function MasukTerpaduPage() {
               Sikatri <span className="text-utama">AR Lab</span>
             </h1>
             <p className="text-sm text-teks-redup">
-              Media pembelajaran dan simulasi AR Rias Wajah Sikatri.
+              Amati, koreksi, dan baurkan rias di wajahmu.
             </p>
           </div>
 
-          <div className="rounded-xl border border-garis bg-permukaan p-6 sm:p-7">
-            <div className="flex items-start justify-between gap-3 border-b border-garis pb-4">
+          <div className="rounded-xl border border-garis bg-permukaan p-5 sm:p-7">
+            <div className="flex flex-wrap items-start justify-between gap-2 border-b border-garis pb-4">
               <div>
                 <h2 className="font-judul text-2xl font-bold text-teks">
                   Masuk
                 </h2>
                 <p className="mt-1 text-sm text-teks-redup">
-                  Gunakan kode peserta atau akun email instruktur.
+                  Peserta memakai kode. Instruktur masuk dengan email.
                 </p>
               </div>
               <span
                 className={[
                   "shrink-0 rounded-md px-2.5 py-1 text-xs font-semibold",
                   isModeInstruktur
-                    ? "bg-peringatan-muda text-[#7A552C]"
+                    ? "bg-peringatan-muda text-peringatan"
                     : "bg-utama-muda text-utama",
                 ].join(" ")}
               >
@@ -236,11 +222,11 @@ export default function MasukTerpaduPage() {
                     spellCheck={false}
                     enterKeyHint="next"
                     required
-                    placeholder="Contoh: JBR-TK-01 atau instruktur@sikatri.id"
+                    placeholder="Contoh: JBR-TK-01"
                     value={identifier}
                     onChange={(e) => setIdentifier(e.target.value)}
                     disabled={loading}
-                    className="min-h-[48px] w-full rounded-lg border border-garis bg-permukaan pl-11 pr-4 text-base font-medium text-teks placeholder:text-teks-redup/60 focus:border-utama focus:outline-none focus:ring-2 focus:ring-utama/20"
+                    className="min-h-[48px] w-full rounded-lg border border-batas-kontrol bg-permukaan pl-11 pr-4 text-base font-medium text-teks placeholder:text-teks-redup focus:border-utama"
                   />
                 </div>
               </div>
@@ -265,11 +251,11 @@ export default function MasukTerpaduPage() {
                     spellCheck={false}
                     enterKeyHint="done"
                     required
-                    placeholder="Masukkan kode akses atau kata sandi"
+                    placeholder="Kode akses atau kata sandi"
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}
                     disabled={loading}
-                    className="min-h-[48px] w-full rounded-lg border border-garis bg-permukaan pl-11 pr-12 text-base font-medium text-teks placeholder:text-teks-redup/60 focus:border-utama focus:outline-none focus:ring-2 focus:ring-utama/20"
+                    className="min-h-[48px] w-full rounded-lg border border-batas-kontrol bg-permukaan pl-11 pr-12 text-base font-medium text-teks placeholder:text-teks-redup focus:border-utama"
                   />
                   <button
                     type="button"
@@ -303,7 +289,7 @@ export default function MasukTerpaduPage() {
             </form>
           </div>
 
-          <p className="mt-4 text-center text-xs text-teks-redup">
+          <p className="mt-4 text-center text-sm text-teks-redup">
             Hubungi instruktur jika lupa kode akses.
           </p>
         </section>

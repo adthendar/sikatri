@@ -1,16 +1,17 @@
 import { NextResponse } from "next/server";
-import { clearPesertaSessionCookie } from "@/lib/session";
-import { createSupabaseServerClient } from "@/lib/supabase-server";
+import { permintaanSesuaiPeserta } from "@/lib/cakupan-peserta";
+import { clearPesertaSessionCookie, getPesertaSession } from "@/lib/session";
 
-export async function POST() {
-  try {
-    const supabase = await createSupabaseServerClient();
-    await supabase.auth.signOut();
-  } catch {
-    // Abaikan jika tidak ada sesi Supabase Auth aktif
+export async function POST(request: Request) {
+  const session = await getPesertaSession();
+  if (session && !permintaanSesuaiPeserta(request, session.pesertaId)) {
+    return NextResponse.json(
+      { error: "Akun peserta telah berganti. Muat ulang halaman sebelum keluar." },
+      { status: 409 }
+    );
   }
 
   const response = NextResponse.json({ ok: true });
-  clearPesertaSessionCookie(response);
+  if (session) clearPesertaSessionCookie(response);
   return response;
 }

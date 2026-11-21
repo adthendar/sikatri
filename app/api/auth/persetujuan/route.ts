@@ -1,55 +1,66 @@
 import { NextResponse } from "next/server";
+import { z } from "zod";
+import { permintaanSesuaiPeserta } from "@/lib/cakupan-peserta";
+import { VERSI_PERSETUJUAN } from "@/lib/persetujuan";
 import { prisma } from "@/lib/prisma";
 import { getPesertaSession, setPesertaSessionCookie } from "@/lib/session";
 
-export async function POST() {
+const persetujuanSchema = z.object({ setuju: z.literal(true), versi: z.string().min(1) });
+
+export async function POST(request: Request) {
   try {
     const session = await getPesertaSession();
-    if (!session) {
-      return NextResponse.json(
-        { error: "Sesi peserta tidak ditemukan. Silakan masuk kembali." },
-        { status: 401 }
-      );
+    if (!session) return NextResponse.json({ error: "Silakan masuk kembali." }, { status: 401 });
+    if (!permintaanSesuaiPeserta(request, session.pesertaId)) {
+      return NextResponse.json({ error: "Akun peserta telah berganti." }, { status: 409 });
     }
 
-    const peserta = await prisma.peserta.findUnique({
-      where: { id: session.pesertaId },
-      select: { id: true, kodePeserta: true, angkatanId: true, persetujuanAt: true },
-    });
-
-    if (!peserta) {
-      return NextResponse.json(
-        { error: "Data peserta tidak ditemukan." },
-        { status: 404 }
-      );
+    const data = persetujuanSchema.safeParse(await request.json().catch(() => null));
+    if (!data.success) {
+      return NextResponse.json({ error: "Centang persetujuan terlebih dahulu." }, { status: 400 });
+    }
+    if (data.data.versi !== VERSI_PERSETUJUAN) {
+      return NextResponse.json({ error: "Penjelasan telah diperbarui. Muat ulang halaman." }, { status: 409 });
     }
 
-    const persetujuanAt = peserta.persetujuanAt ?? new Date();
-    if (!peserta.persetujuanAt) {
-      await prisma.peserta.update({
-        where: { id: peserta.id },
-        data: { persetujuanAt },
+    const hasil = await prisma.$transaction(async (tx) => {
+      const peserta = await tx.peserta.findUnique({ where: { id: session.pesertaId },
+        select: { id: true, kodePeserta: true, angkatanId: true, persetujuanAt: true, persetujuanVersi: true },
       });
-    }
+      if (!peserta) return null;
+      if (peserta.persetujuanAt && peserta.persetujuanVersi !== VERSI_PERSETUJUAN) {
+        await tx.persetujuanPeserta.createMany({
+          data: { pesertaId: peserta.id, versi: peserta.persetujuanVersi ?? "lama-tanpa-versi",
+            waktu: peserta.persetujuanAt },
+          skipDuplicates: true,
+        });
+      }
 
-    const response = NextResponse.json({
-      ok: true,
-      persetujuanAt: persetujuanAt.toISOString(),
+      await tx.persetujuanPeserta.createMany({
+        data: { pesertaId: peserta.id, versi: VERSI_PERSETUJUAN },
+        skipDuplicates: true,
+      });
+      const bukti = await tx.persetujuanPeserta.findUniqueOrThrow({
+        where: { pesertaId_versi: { pesertaId: peserta.id, versi: VERSI_PERSETUJUAN } },
+      });
+      await tx.peserta.update({ where: { id: peserta.id },
+        data: { persetujuanAt: bukti.waktu, persetujuanVersi: bukti.versi },
+      });
+      return { peserta, bukti };
     });
+    if (!hasil) return NextResponse.json({ error: "Data peserta tidak ditemukan." }, { status: 404 });
 
+    const { peserta, bukti } = hasil;
+    const persetujuanAt = bukti.waktu.toISOString();
+    const response = NextResponse.json({ ok: true, persetujuanAt, versi: bukti.versi });
     await setPesertaSessionCookie(response, {
-      pesertaId: peserta.id,
-      kodePeserta: peserta.kodePeserta,
-      angkatanId: peserta.angkatanId,
-      persetujuanAt: persetujuanAt.toISOString(),
+      pesertaId: peserta.id, kodePeserta: peserta.kodePeserta, angkatanId: peserta.angkatanId,
+      persetujuanAt, persetujuanVersi: bukti.versi,
     });
 
     return response;
   } catch (error) {
     console.error("Error POST /api/auth/persetujuan:", error);
-    return NextResponse.json(
-      { error: "Gagal menyimpan persetujuan." },
-      { status: 500 }
-    );
+    return NextResponse.json({ error: "Gagal menyimpan persetujuan." }, { status: 500 });
   }
 }

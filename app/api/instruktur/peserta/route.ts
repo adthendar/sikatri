@@ -1,8 +1,12 @@
 import { randomInt } from "node:crypto";
+import type { Prisma } from "@prisma/client";
 import { NextResponse } from "next/server";
 import bcrypt from "bcryptjs";
 import { z } from "zod";
+import { persetujuanBerlaku } from "@/lib/persetujuan";
 import { prisma } from "@/lib/prisma";
+import { siapkanInstrumenAngkatan } from "@/lib/instrumen-tes";
+import { angkatanInstruktur, rekapInstruktur } from "@/lib/akses-instruktur";
 import { getInstrukturSession } from "@/lib/supabase-server";
 
 const buatAngkatanSchema = z.object({
@@ -16,7 +20,7 @@ const buatAngkatanSchema = z.object({
     .trim()
     .min(2)
     .max(200)
-    .default("Merias Wajah Karakter dan Efek Khusus (Sikatri)"),
+    .default("Rias Wajah Sikatri (Korektif Kelainan Kulit Wajah)"),
   tanggalMulai: z.string().optional().nullable(),
   tanggalSelesai: z.string().optional().nullable(),
   jumlahPeserta: z.number().int().min(1).max(50).default(16),
@@ -29,14 +33,29 @@ const buatAngkatanSchema = z.object({
     .default("JBR-TK"),
 });
 
+const tambahPesertaSchema = z.object({
+  action: z.literal("tambah_peserta"),
+  angkatanId: z.uuid(),
+  jumlahPeserta: buatAngkatanSchema.shape.jumlahPeserta.unwrap().default(1),
+});
+
 const resetKodeSchema = z.object({
   action: z.literal("reset_kode"),
   pesertaId: z.string().uuid("ID peserta tidak valid"),
 });
 
+const aturPengajarSchema = z.object({
+  action: z.literal("atur_pengajar"),
+  angkatanId: z.uuid(),
+  email: z.string().trim().email().max(254),
+  ditugaskan: z.boolean(),
+});
+
 const postUnionSchema = z.discriminatedUnion("action", [
   buatAngkatanSchema,
+  tambahPesertaSchema,
   resetKodeSchema,
+  aturPengajarSchema,
 ]);
 
 const hapusLogSchema = z.object({
@@ -52,6 +71,38 @@ function generateKodeAkses(panjang = 6): string {
     hasil += ALFABET_KODE[randomInt(0, ALFABET_KODE.length)];
   }
   return hasil;
+}
+
+async function simpanPesertaBaru(
+  tx: Prisma.TransactionClient,
+  angkatanId: string,
+  prefix: string,
+  akses: { kodeAkses: string; kodeAksesHash: string }[],
+) {
+  await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${"sikatri:peserta:" + prefix}))`;
+  const akun = await tx.peserta.findMany({
+    where: { kodePeserta: { startsWith: `${prefix}-` } },
+    select: { kodePeserta: true },
+  });
+
+  let nomorAwal = 1;
+  for (const { kodePeserta } of akun) {
+    const akhiran = kodePeserta.slice(prefix.length + 1);
+    const nomor = Number(akhiran);
+    if (/^\d+$/.test(akhiran) && Number.isSafeInteger(nomor) && nomor >= nomorAwal) {
+      nomorAwal = nomor + 1;
+    }
+  }
+
+  const peserta = akses.map(({ kodeAkses, kodeAksesHash }, indeks) => ({
+    kodePeserta: `${prefix}-${String(nomorAwal + indeks).padStart(2, "0")}`,
+    kodeAkses,
+    kodeAksesHash,
+  }));
+  await tx.peserta.createMany({
+    data: peserta.map(({ kodePeserta, kodeAksesHash }) => ({ angkatanId, kodePeserta, kodeAksesHash })),
+  });
+  return peserta.map(({ kodePeserta, kodeAkses }) => ({ kodePeserta, kodeAkses }));
 }
 
 interface RekapPesertaRow {
@@ -74,6 +125,7 @@ interface RekapPesertaRow {
   skor_literasi_digital: number | null;
   skor_efikasi_diri: number | null;
   rata_kuis_materi: unknown;
+  nilai_praktik: number | null;
 }
 
 export async function GET(request: Request) {
@@ -90,14 +142,18 @@ export async function GET(request: Request) {
     // Detail bukti belajar & jawaban individu peserta untuk modal instruktur
     if (pesertaIdParam || kodePesertaParam) {
       const pesertaDetail = await prisma.peserta.findFirst({
-        where: pesertaIdParam
-          ? { id: pesertaIdParam }
-          : { kodePeserta: kodePesertaParam!.toUpperCase() },
+        where: {
+          angkatan: angkatanInstruktur(session.instruktur.id),
+          ...(pesertaIdParam
+            ? { id: pesertaIdParam }
+            : { kodePeserta: kodePesertaParam!.toUpperCase() }),
+        },
         select: {
           id: true,
           kodePeserta: true,
           namaPanggilan: true,
           persetujuanAt: true,
+          persetujuanVersi: true,
           lastLoginAt: true,
           angkatan: {
             select: {
@@ -147,6 +203,7 @@ export async function GET(request: Request) {
               benar: true,
               totalSoal: true,
               jawabanJson: true,
+              instrumen: { select: { id: true, judul: true, soalJson: true } },
             },
           },
           sesiAR: {
@@ -172,32 +229,27 @@ export async function GET(request: Request) {
         );
       }
 
-      const instrumen = await prisma.tautanTes.findMany({
-        select: {
-          jenis: true,
-          judul: true,
-          soalJson: true,
-        },
-      });
-
-      return NextResponse.json({
-        detail: pesertaDetail,
-        instrumen,
-      });
+      const instrumen = pesertaDetail.statusTes.flatMap(({ jenis, instrumen }) =>
+        instrumen ? [{ jenis, ...instrumen }] : []
+      );
+      return NextResponse.json({ detail: pesertaDetail, instrumen });
     }
 
     const includeRekap = url.searchParams.get("rekap") === "1";
 
     const [angkatanList, pesertaList] = await Promise.all([
       prisma.angkatan.findMany({
+        where: angkatanInstruktur(session.instruktur.id),
         orderBy: { createdAt: "desc" },
         include: {
+        pengajar: { select: { instruktur: { select: { nama: true, email: true } } } },
           _count: {
             select: { peserta: true },
           },
         },
       }),
       prisma.peserta.findMany({
+        where: { angkatan: angkatanInstruktur(session.instruktur.id) },
         orderBy: [{ createdAt: "asc" }, { kodePeserta: "asc" }],
         select: {
           id: true,
@@ -205,6 +257,7 @@ export async function GET(request: Request) {
           kodePeserta: true,
           namaPanggilan: true,
           persetujuanAt: true,
+          persetujuanVersi: true,
           lastLoginAt: true,
           gagalLogin: true,
           terkunciSampai: true,
@@ -219,13 +272,21 @@ export async function GET(request: Request) {
       }),
     ]);
 
+    const angkatanPublik = angkatanList.map(({ instrukturId, pengajar, ...angkatan }) => ({
+      ...angkatan,
+      bisaAturPengajar: instrukturId === session.instruktur.id,
+      pengajar: pengajar.map(({ instruktur }) => instruktur),
+    }));
+
+    const pesertaPublik = pesertaList.map((peserta) => ({
+      ...peserta,
+      persetujuanAt: persetujuanBerlaku(peserta) ? peserta.persetujuanAt : null,
+    }));
     if (!includeRekap) {
-      return NextResponse.json({ angkatanList, pesertaList });
+      return NextResponse.json({ angkatanList: angkatanPublik, pesertaList: pesertaPublik });
     }
 
-    const rawRekap = await prisma.$queryRaw<RekapPesertaRow[]>`
-      SELECT * FROM rekap_peserta ORDER BY kode_peserta ASC
-    `;
+    const rawRekap = await rekapInstruktur<RekapPesertaRow>(session.instruktur.id);
 
     const pesertaByKode = new Map(
       pesertaList.map((p) => [p.kodePeserta, p])
@@ -267,6 +328,7 @@ export async function GET(request: Request) {
           row.skor_efikasi_diri !== null && row.skor_efikasi_diri !== undefined
             ? Number(row.skor_efikasi_diri)
             : null,
+        nilai_praktik: row.nilai_praktik,
         rata_kuis_materi:
           row.rata_kuis_materi !== null && row.rata_kuis_materi !== undefined
             ? Number(row.rata_kuis_materi)
@@ -274,7 +336,7 @@ export async function GET(request: Request) {
       };
     });
 
-    return NextResponse.json({ angkatanList, pesertaList, rekap });
+    return NextResponse.json({ angkatanList: angkatanPublik, pesertaList: pesertaPublik, rekap });
   } catch (error) {
     console.error("Error GET /api/instruktur/peserta:", error);
     return NextResponse.json(
@@ -306,46 +368,49 @@ export async function POST(request: Request) {
 
     const input = parsed.data;
 
-    if (input.action === "buat_angkatan") {
-      const prefix = input.prefixKode.toUpperCase();
-
-      // Cari nomor urut tertinggi yang sudah ada agar kode peserta unik tetap berformat JBR-TK-XX
-      const existingWithPrefix = await prisma.peserta.findMany({
-        where: { kodePeserta: { startsWith: `${prefix}-` } },
-        select: { kodePeserta: true },
-      });
-
-      let startNum = 1;
-      for (const item of existingWithPrefix) {
-        const suffix = item.kodePeserta.slice(prefix.length + 1);
-        const num = Number.parseInt(suffix, 10);
-        if (!Number.isNaN(num) && num >= startNum) {
-          startNum = num + 1;
-        }
+    if (input.action === "buat_angkatan" || input.action === "tambah_peserta") {
+      const angkatanLama = input.action === "tambah_peserta"
+        ? await prisma.angkatan.findFirst({
+            where: { id: input.angkatanId, ...angkatanInstruktur(session.instruktur.id) },
+            select: {
+              id: true,
+              nama: true,
+              peserta: {
+                where: { kodePeserta: { not: "DEMO-01" } },
+                orderBy: [{ createdAt: "asc" }, { kodePeserta: "asc" }],
+                select: { kodePeserta: true },
+              },
+            },
+          })
+        : null;
+      if (input.action === "tambah_peserta" && !angkatanLama) {
+        return NextResponse.json({ error: "Angkatan tidak ditemukan." }, { status: 404 });
       }
 
-      const pesertaPlaintext: Array<{
-        kodePeserta: string;
-        kodeAkses: string;
-        kodeAksesHash: string;
-      }> = await Promise.all(
-        Array.from({ length: input.jumlahPeserta }, async (_, idx) => {
-          const nomor = String(startNum + idx).padStart(2, "0");
-          const kodePeserta = `${prefix}-${nomor}`;
-          const kodeAkses = generateKodeAkses(6);
-          const kodeAksesHash = await bcrypt.hash(kodeAkses, 10);
-          return { kodePeserta, kodeAkses, kodeAksesHash };
-        })
-      );
+      const kodeBernomor = angkatanLama?.peserta.find(
+        ({ kodePeserta }) => /^[A-Z0-9-]{2,16}-\d+$/.test(kodePeserta),
+      )?.kodePeserta;
+      const prefix = input.action === "buat_angkatan"
+        ? input.prefixKode.toUpperCase()
+        : kodeBernomor?.slice(0, kodeBernomor.lastIndexOf("-")) ?? "JBR-TK";
+      const akses = await Promise.all(Array.from({ length: input.jumlahPeserta }, async () => {
+        const kodeAkses = generateKodeAkses();
+        return { kodeAkses, kodeAksesHash: await bcrypt.hash(kodeAkses, 10) };
+      }));
 
-      const tanggalMulai = input.tanggalMulai
-        ? new Date(input.tanggalMulai)
-        : null;
-      const tanggalSelesai = input.tanggalSelesai
-        ? new Date(input.tanggalSelesai)
-        : null;
+      const hasil = await prisma.$transaction(async (tx) => {
+        if (input.action === "tambah_peserta") {
+          const angkatan = await tx.angkatan.findFirst({
+            where: { id: input.angkatanId, ...angkatanInstruktur(session.instruktur.id) },
+            select: { id: true, nama: true },
+          });
+          if (!angkatan) return null;
+          const pesertaBaru = await simpanPesertaBaru(tx, angkatan.id, prefix, akses);
+          return { angkatan, pesertaBaru };
+        }
 
-      const result = await prisma.$transaction(async (tx) => {
+        const tanggalMulai = input.tanggalMulai ? new Date(input.tanggalMulai) : null;
+        const tanggalSelesai = input.tanggalSelesai ? new Date(input.tanggalSelesai) : null;
         const angkatan = await tx.angkatan.create({
           data: {
             nama: input.nama,
@@ -353,45 +418,51 @@ export async function POST(request: Request) {
             lokasi: input.lokasi,
             kodeUnit: input.kodeUnit,
             judulUnit: input.judulUnit,
-            tanggalMulai:
-              tanggalMulai && !Number.isNaN(tanggalMulai.getTime())
-                ? tanggalMulai
-                : null,
-            tanggalSelesai:
-              tanggalSelesai && !Number.isNaN(tanggalSelesai.getTime())
-                ? tanggalSelesai
-                : null,
+            tanggalMulai: tanggalMulai && !Number.isNaN(tanggalMulai.getTime()) ? tanggalMulai : null,
+            tanggalSelesai: tanggalSelesai && !Number.isNaN(tanggalSelesai.getTime()) ? tanggalSelesai : null,
             instrukturId: session.instruktur.id,
           },
         });
-
-        await tx.peserta.createMany({
-          data: pesertaPlaintext.map((p) => ({
-            angkatanId: angkatan.id,
-            kodePeserta: p.kodePeserta,
-            kodeAksesHash: p.kodeAksesHash,
-          })),
-        });
-
-        return angkatan;
+        await siapkanInstrumenAngkatan(tx, angkatan.id);
+        const pesertaBaru = await simpanPesertaBaru(tx, angkatan.id, prefix, akses);
+        return { angkatan, pesertaBaru };
       });
+      if (!hasil) {
+        return NextResponse.json({ error: "Angkatan tidak ditemukan." }, { status: 404 });
+      }
 
       return NextResponse.json(
-        {
-          ok: true,
-          angkatan: result,
-          pesertaBaru: pesertaPlaintext.map(({ kodePeserta, kodeAkses }) => ({
-            kodePeserta,
-            kodeAkses,
-          })),
-        },
-        { status: 201 }
+        { ok: true, ...hasil },
+        { status: 201, headers: { "Cache-Control": "no-store" } },
       );
     }
 
-    // Reset kode akses peserta (FR-92)
-    const peserta = await prisma.peserta.findUnique({
-      where: { id: input.pesertaId },
+    if (input.action === "atur_pengajar") {
+      const angkatan = await prisma.angkatan.findFirst({
+        where: { id: input.angkatanId, instrukturId: session.instruktur.id },
+        select: { id: true },
+      });
+      if (!angkatan) {
+        return NextResponse.json({ error: "Angkatan tidak ditemukan." }, { status: 404 });
+      }
+      const pengajar = await prisma.instruktur.findFirst({
+        where: { email: { equals: input.email, mode: "insensitive" } },
+        select: { id: true, nama: true },
+      });
+      if (!pengajar || pengajar.id === session.instruktur.id) {
+        return NextResponse.json({ error: "Gunakan email instruktur lain yang sudah terdaftar." }, { status: 400 });
+      }
+      const data = { angkatanId: angkatan.id, instrukturId: pengajar.id };
+      if (input.ditugaskan) {
+        await prisma.pengajarAngkatan.createMany({ data, skipDuplicates: true });
+      } else {
+        await prisma.pengajarAngkatan.deleteMany({ where: data });
+      }
+      return NextResponse.json({ ok: true, nama: pengajar.nama });
+    }
+
+    const peserta = await prisma.peserta.findFirst({
+      where: { id: input.pesertaId, angkatan: angkatanInstruktur(session.instruktur.id) },
       select: { id: true, kodePeserta: true },
     });
 
@@ -405,14 +476,18 @@ export async function POST(request: Request) {
     const kodeAksesBaru = generateKodeAkses(6);
     const kodeAksesHash = await bcrypt.hash(kodeAksesBaru, 10);
 
-    await prisma.peserta.update({
-      where: { id: peserta.id },
+    const reset = await prisma.peserta.updateMany({
+      where: { id: peserta.id, angkatan: angkatanInstruktur(session.instruktur.id) },
       data: {
         kodeAksesHash,
         gagalLogin: 0,
         terkunciSampai: null,
       },
     });
+
+    if (reset.count === 0) {
+      return NextResponse.json({ error: "Peserta tidak ditemukan." }, { status: 404 });
+    }
 
     return NextResponse.json({
       ok: true,
@@ -451,50 +526,49 @@ export async function DELETE(request: Request) {
       );
     }
 
-    const angkatan = await prisma.angkatan.findUnique({
-      where: { id: parsed.data.angkatanId },
-      select: { id: true, nama: true },
-    });
+    const akses = angkatanInstruktur(session.instruktur.id);
+    const hasil = await prisma.$transaction(async (tx) => {
+      const angkatan = await tx.angkatan.findFirst({
+        where: { id: parsed.data.angkatanId, ...akses },
+        select: { id: true, nama: true },
+      });
+      if (!angkatan) return null;
 
-    if (!angkatan) {
-      return NextResponse.json(
-        { error: "Angkatan tidak ditemukan." },
-        { status: 404 }
-      );
-    }
-
-    // Hapus seluruh log pemakaian satu angkatan tanpa menghapus akun peserta (FR-96)
-    const deleted = await prisma.$transaction(async (tx) => {
+      const peserta = { angkatanId: angkatan.id };
       const eventAR = await tx.eventAR.deleteMany({
-        where: { sesi: { peserta: { angkatanId: angkatan.id } } },
+        where: { sesi: { peserta } },
       });
       const sesiAR = await tx.sesiAR.deleteMany({
-        where: { peserta: { angkatanId: angkatan.id } },
+        where: { peserta },
       });
       const progresMateri = await tx.progresMateri.deleteMany({
-        where: { peserta: { angkatanId: angkatan.id } },
+        where: { peserta },
       });
       const progresLangkah = await tx.progresLangkah.deleteMany({
-        where: { peserta: { angkatanId: angkatan.id } },
+        where: { peserta },
       });
+      const penilaianPraktik = await tx.penilaianPraktik.deleteMany({ where: { peserta } });
       const statusTes = await tx.statusTes.deleteMany({
-        where: { peserta: { angkatanId: angkatan.id } },
+        where: { peserta },
       });
 
       return {
-        eventAR: eventAR.count,
-        sesiAR: sesiAR.count,
-        progresMateri: progresMateri.count,
-        progresLangkah: progresLangkah.count,
-        statusTes: statusTes.count,
+        angkatan: angkatan.nama,
+        deleted: {
+          eventAR: eventAR.count,
+          sesiAR: sesiAR.count,
+          progresMateri: progresMateri.count,
+          progresLangkah: progresLangkah.count,
+          statusTes: statusTes.count,
+          penilaianPraktik: penilaianPraktik.count,
+        },
       };
-    });
+    }, { isolationLevel: "RepeatableRead" });
 
-    return NextResponse.json({
-      ok: true,
-      angkatan: angkatan.nama,
-      deleted,
-    });
+    if (!hasil) {
+      return NextResponse.json({ error: "Angkatan tidak ditemukan." }, { status: 404 });
+    }
+    return NextResponse.json({ ok: true, ...hasil });
   } catch (error) {
     console.error("Error DELETE /api/instruktur/peserta:", error);
     return NextResponse.json(

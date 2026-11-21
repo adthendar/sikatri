@@ -1,15 +1,23 @@
+import { persetujuanBerlaku } from "@/lib/persetujuan";
 import { NextResponse } from "next/server";
+import { bacaKontenMateri } from "@/lib/konten-materi";
 import { prisma } from "@/lib/prisma";
+import { daftarTesUntukPeserta } from "@/lib/instrumen-tes";
+import { permintaanSesuaiPeserta } from "@/lib/cakupan-peserta";
 import { getPesertaSession } from "@/lib/session";
 
-export async function GET() {
+export async function GET(request: Request) {
   try {
     const session = await getPesertaSession();
+    if (session && !permintaanSesuaiPeserta(request, session.pesertaId)) {
+      return NextResponse.json({ error: "Akun peserta telah berganti." }, { status: 409 });
+    }
 
     const [materi, sikatri, langkah, tautanTes, angkatan] = await Promise.all([
       prisma.materi.findMany({
         where: { aktif: true },
         orderBy: { urutan: "asc" },
+        select: { id: true, urutan: true, judul: true, ringkasan: true, estimasiMenit: true, kontenJson: true, aktif: true },
       }),
       prisma.jenisSikatri.findMany({
         where: { aktif: true },
@@ -28,10 +36,8 @@ export async function GET() {
           },
         },
       }),
-      prisma.tautanTes.findMany({
-        where: { aktif: true },
-      }),
-      session
+      session && persetujuanBerlaku(session) ? daftarTesUntukPeserta(session.angkatanId) : [],
+      session && persetujuanBerlaku(session)
         ? prisma.angkatan.findUnique({
             where: { id: session.angkatanId },
             select: {
@@ -43,22 +49,14 @@ export async function GET() {
               judulUnit: true,
             },
           })
-        : prisma.angkatan.findFirst({
-            orderBy: { createdAt: "desc" },
-            select: {
-              id: true,
-              nama: true,
-              kejuruan: true,
-              lokasi: true,
-              kodeUnit: true,
-              judulUnit: true,
-            },
-          }),
+        : null,
     ]);
 
+    const materiTersedia = materi.filter(({ kontenJson }) => bacaKontenMateri(kontenJson)).map(({ id }) => id);
+
     let progres = null;
-    if (session) {
-      const [progresMateri, progresLangkah, statusTes, jumlahSesiAR] =
+    if (session && persetujuanBerlaku(session)) {
+      const [progresMateri, progresLangkah, statusTes, jumlahSesiAR, jumlahSesiARSelesai, penilaianPraktik] =
         await Promise.all([
           prisma.progresMateri.findMany({
             where: { pesertaId: session.pesertaId },
@@ -89,11 +87,20 @@ export async function GET() {
               nilai: true,
               benar: true,
               totalSoal: true,
+              revisiNilai: true,
               jawabanJson: true,
             },
           }),
           prisma.sesiAR.count({
             where: { pesertaId: session.pesertaId },
+          }),
+          prisma.sesiAR.count({
+            where: { pesertaId: session.pesertaId, selesaiAt: { not: null } },
+          }),
+          prisma.penilaianPraktik.findFirst({
+            where: { pesertaId: session.pesertaId },
+            orderBy: { revisi: "desc" },
+            select: { nilai: true, catatan: true, dinilaiAt: true },
           }),
         ]);
 
@@ -102,17 +109,23 @@ export async function GET() {
         langkah: progresLangkah,
         tes: statusTes,
         jumlahSesiAR,
+        jumlahSesiARSelesai,
+        penilaianPraktik,
       };
     }
 
-    return NextResponse.json({
-      angkatan,
-      materi,
-      sikatri,
-      langkah,
-      tautanTes,
-      progres,
-    });
+    return NextResponse.json(
+      {
+        angkatan,
+        materi,
+        materiTersedia,
+        sikatri,
+        langkah,
+        tautanTes,
+        progres,
+      },
+      { headers: { "Cache-Control": "private, no-store" } }
+    );
   } catch (error) {
     console.error("Error GET /api/konten:", error);
     return NextResponse.json(

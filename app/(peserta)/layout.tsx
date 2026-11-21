@@ -1,10 +1,14 @@
+import { persetujuanBerlaku } from "@/lib/persetujuan";
 import React from "react";
+import { getPesertaSession } from "@/lib/session";
 import { PesertaShell } from "@/components/ui/PesertaShell";
 
-export default function PesertaLayout({
+export default async function PesertaLayout({
   children,
 }: {
   children: React.ReactNode;
 }) {
-  return <PesertaShell>{children}</PesertaShell>;
+  const session = await getPesertaSession();
+  const pesertaId = session && persetujuanBerlaku(session) ? session.pesertaId : null;
+  return <PesertaShell key={pesertaId ?? "tamu"} pesertaId={pesertaId}>{children}</PesertaShell>;
 }

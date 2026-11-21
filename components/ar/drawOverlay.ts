@@ -18,7 +18,7 @@ import {
   TITIK_FLEK_BAWAAN,
   JALUR_ZONA_WAJAH,
 } from "@/components/ar/anchors";
-import { renderWebGLBeautySkin } from "@/components/ar/webglBeauty";
+import { renderWebGLBeautySkin, type ZonaKilapWajah } from "@/components/ar/webglBeauty";
 
 export type PresetBeautyMateri =
   | "primer"
@@ -656,14 +656,9 @@ interface KonteksRenderTahap {
   warnaFoundation: KodeWarnaFoundation;
   titikJerawatKustom: TitikJerawatKustom[];
   tampilkanSiluetSintetis: boolean;
+  simulasikanKelainanKulit: boolean;
 }
 
-/**
- * Lapisan Tahap 0: Identifikasi Kelainan Kulit Wajah
- * - Pada kamera asli: menampilkan tekstur kamera asli + cincin penanda halus pada titik Auto-Scan
- *   serta bercak realistis (multiply/soft-light) hanya pada titik yang sengaja di-tap manual oleh siswa.
- * - Pada siluet sintetis/headless: menampilkan simulasi lengkap kelainan kulit untuk demonstrasi.
- */
 function gambarLapisanKelainanKulit(
   k: KonteksRenderTahap,
   opasitasFaktor = 1
@@ -682,6 +677,7 @@ function gambarLapisanKelainanKulit(
     offsetY,
     titikJerawatKustom,
     tampilkanSiluetSintetis,
+    simulasikanKelainanKulit,
   } = k;
 
   const alpha = Math.min(1, intensitas * opasitasFaktor);
@@ -690,7 +686,7 @@ function gambarLapisanKelainanKulit(
   ctx.save();
   ctx.globalAlpha = alpha;
 
-  if (tampilkanSiluetSintetis) {
+  if (simulasikanKelainanKulit) {
     // 1. Dark Circle (Kantung bawah mata kiri & kanan)
     for (const idxMata of [145, 374]) {
       const lm = landmarks[idxMata];
@@ -740,7 +736,7 @@ function gambarLapisanKelainanKulit(
     ctx.stroke();
     ctx.restore();
 
-    // 3. Flek & jerawat bawaan pada siluet sintetis
+    // Flek dan jerawat bawaan mengikuti landmark wajah.
     for (const flek of TITIK_FLEK_BAWAAN) {
       const lm = landmarks[flek.indeks];
       if (!lm) continue;
@@ -770,8 +766,8 @@ function gambarLapisanKelainanKulit(
         x: jx,
         y: jy,
         rx: r,
-        warnaTengah: "rgba(186, 52, 66, 0.48)",
-        warnaTengah2: "rgba(212, 86, 98, 0.22)",
+        warnaTengah: j.tipe === "gelap" ? "rgba(136, 86, 62, 0.42)" : "rgba(186, 52, 66, 0.48)",
+        warnaTengah2: j.tipe === "gelap" ? "rgba(164, 112, 86, 0.18)" : "rgba(212, 86, 98, 0.22)",
       });
     }
   }
@@ -912,7 +908,7 @@ function gambarLapisanKorektor(
     offsetX,
     offsetY,
     titikJerawatKustom,
-    tampilkanSiluetSintetis,
+    simulasikanKelainanKulit,
   } = k;
 
   const alpha = Math.min(1, intensitas * opasitasFaktor);
@@ -975,7 +971,7 @@ function gambarLapisanKorektor(
   oCtx.restore();
 
   const pakaiBawaanPenuh =
-    tampilkanSiluetSintetis || titikJerawatKustom.length === 0;
+    simulasikanKelainanKulit || titikJerawatKustom.length === 0;
 
   if (pakaiBawaanPenuh) {
     // C. KOREKTOR ORANYE / PEACH pada Flek tulang pipi bawaan
@@ -1009,8 +1005,8 @@ function gambarLapisanKorektor(
         x: jx,
         y: jy,
         rx: r,
-        warnaTengah: "rgba(118, 232, 186, 0.62)",
-        warnaTengah2: "rgba(172, 244, 212, 0.30)",
+        warnaTengah: j.tipe === "gelap" ? "rgba(251, 152, 74, 0.56)" : "rgba(118, 232, 186, 0.62)",
+        warnaTengah2: j.tipe === "gelap" ? "rgba(253, 188, 124, 0.28)" : "rgba(172, 244, 212, 0.30)",
       });
     }
   }
@@ -1079,6 +1075,7 @@ function gambarLapisanFoundation(
   opsiTahap?: {
     uSmoothStrength?: number;
     uMatteStrength?: number;
+    zonaHighlight?: ZonaKilapWajah[];
   }
 ) {
   const {
@@ -1116,6 +1113,7 @@ function gambarLapisanFoundation(
     uFoundationColor: [r, g, b],
     uFoundationAlpha: 0.36 * intensitas,
     uMatteStrength: targetMatte,
+    zonaHighlight: opsiTahap?.zonaHighlight,
     uBrighten: 0.05 * intensitas,
   });
 
@@ -1334,145 +1332,90 @@ function gambarLapisanShading(k: KonteksRenderTahap) {
   });
 }
 
-/**
- * Lapisan Tahap 5: Highlight Champagne Luminous Glow (Screen + Soft-Light + Gaussian Blur)
- * 1. Tengah dahi (10, 151, 9), area yang bebas shading.
- * 2. Batang hidung lurus tipis (168 -> 6 -> 197 -> 195 -> 5) berhenti sebelum ujung + titik ujung hidung (4) ("exclamation point").
- * 3. Segitiga terbalik bawah mata (underEyeKiri & underEyeKanan).
- * 4. Puncak atas tulang pipi (116, 117, 118 & 345, 346, 347).
- */
-function gambarLapisanHighlight(k: KonteksRenderTahap) {
-  const {
-    ctx,
-    lebarCanvas,
-    tinggiCanvas,
-    landmarks,
-    lebarWajah,
-    sudutKepala,
-    cermin,
-    intensitas,
-    faktorSkala,
-    offsetX,
-    offsetY,
-  } = k;
+function hitungZonaHighlight(k: KonteksRenderTahap): ZonaKilapWajah[] {
+  const { landmarks, lebarCanvas, tinggiCanvas, cermin, lebarWajah, faktorSkala,
+    sudutKepala, offsetX, offsetY } = k;
+  const skala = lebarWajah * faktorSkala;
+  const piksel = (indeks: number) => kePikselCanvas(landmarks[indeks], lebarCanvas, tinggiCanvas, cermin);
 
+  const dahi = piksel(151);
+  const pangkalHidung = piksel(168);
+  const bawahBatangHidung = piksel(5);
+  const hidungX = bawahBatangHidung.x - pangkalHidung.x;
+  const hidungY = bawahBatangHidung.y - pangkalHidung.y;
+  const bawahMata = [145, 374].map((indeks) => {
+    const p = piksel(indeks);
+    return {
+      x: p.x - Math.sin(sudutKepala) * skala * 0.052 + offsetX,
+      y: p.y + Math.cos(sudutKepala) * skala * 0.052 + offsetY,
+      rx: skala * 0.13, ry: skala * 0.056, rotasi: sudutKepala,
+    };
+  });
+
+  return [
+    { x: dahi.x + offsetX, y: dahi.y + offsetY, rx: skala * 0.148, ry: skala * 0.09, rotasi: sudutKepala },
+    {
+      x: (pangkalHidung.x + bawahBatangHidung.x) / 2 + offsetX,
+      y: (pangkalHidung.y + bawahBatangHidung.y) / 2 + offsetY,
+      rx: skala * 0.034, ry: Math.max(skala * 0.045, Math.hypot(hidungX, hidungY) / 2),
+      rotasi: Math.atan2(hidungY, hidungX) - Math.PI / 2,
+    },
+    ...bawahMata,
+  ];
+}
+
+function gambarLapisanHighlight(k: KonteksRenderTahap, zona: ZonaKilapWajah[]) {
+  const { ctx, lebarCanvas, tinggiCanvas, landmarks, lebarWajah, cermin, intensitas } = k;
   const off = getOffscreenCanvas(lebarCanvas, tinggiCanvas);
   if (!off) return;
-  const oCtx = off.ctx;
 
-  oCtx.save();
-  oCtx.lineCap = "round";
-  oCtx.lineJoin = "round";
-
-  const warnaHighlightInti = "rgba(255, 249, 232, 0.62)";
-  const warnaHighlightTengah = "rgba(255, 242, 214, 0.28)";
-
-  // 1. Highlight Tengah Dahi (151 & 9)
-  for (const d of [
-    { idx: 151, rx: 0.145, ry: 0.088 },
-    { idx: 9, rx: 0.085, ry: 0.055 },
-  ]) {
-    const lmDahi = landmarks[d.idx];
-    if (!lmDahi) continue;
-    const pDahi = kePikselCanvas(lmDahi, lebarCanvas, tinggiCanvas, cermin);
+  for (const area of zona) {
     gambarBercakHalus({
-      ctx: oCtx,
-      x: pDahi.x + offsetX,
-      y: pDahi.y + offsetY,
-      rx: lebarWajah * d.rx * faktorSkala,
-      ry: lebarWajah * d.ry * faktorSkala,
-      rotasi: sudutKepala,
-      warnaTengah: warnaHighlightInti,
-      warnaTengah2: warnaHighlightTengah,
+      ctx: off.ctx,
+      ...area,
+      warnaTengah: "rgba(255, 249, 232, 0.62)",
+      warnaTengah2: "rgba(255, 242, 214, 0.28)",
     });
   }
-
-  // 2. Highlight Tulang Hidung Lurus (168 -> 6 -> 197 -> 195 -> 5) + Titik Ujung Hidung (4)
-  oCtx.save();
-  oCtx.strokeStyle = "rgba(255, 250, 236, 0.68)";
-  oCtx.lineWidth = Math.max(2.5, lebarWajah * 0.022 * faktorSkala);
-  gambarJalurLandmark(
-    oCtx,
+  kompositLapisanAirbrush({
+    ctxTarget: ctx,
+    offCanvas: off.canvas,
+    offCtx: off.ctx,
     landmarks,
-    JALUR_ZONA_WAJAH.tulangHidungHighlight,
     lebarCanvas,
     tinggiCanvas,
+    lebarWajah,
     cermin,
-    false,
-    offsetX,
-    offsetY
-  );
-  oCtx.stroke();
-  oCtx.restore();
+    blurPx: Math.max(4, lebarWajah * 0.025),
+    blendMode: "screen",
+    alpha: intensitas * 0.58,
+    blendModeKedua: "soft-light",
+    alphaKedua: intensitas * 0.45,
+  });
+}
 
-  // Titik terpisah di ujung hidung (landmark 4 - Charlotte Tilbury "exclamation point")
-  const lmUjungHidung = landmarks[JALUR_ZONA_WAJAH.ujungHidungHighlight];
-  if (lmUjungHidung) {
-    const pUjung = kePikselCanvas(
-      lmUjungHidung,
-      lebarCanvas,
-      tinggiCanvas,
-      cermin
-    );
-    gambarBercakHalus({
-      ctx: oCtx,
-      x: pUjung.x + offsetX,
-      y: pUjung.y + offsetY,
-      rx: lebarWajah * 0.028 * faktorSkala,
-      ry: lebarWajah * 0.026 * faktorSkala,
-      rotasi: sudutKepala,
-      warnaTengah: "rgba(255, 252, 240, 0.78)",
-      warnaTengah2: "rgba(255, 244, 218, 0.34)",
-    });
-  }
+function gambarLapisanBedakMatte(k: KonteksRenderTahap, zona: ZonaKilapWajah[]) {
+  const { ctx, lebarCanvas, tinggiCanvas, landmarks, lebarWajah, cermin, intensitas, warnaFoundation } = k;
+  const off = getOffscreenCanvas(lebarCanvas, tinggiCanvas);
+  if (!off) return;
 
-  // 3. Highlight Segitiga Terbalik Bawah Mata (Under Eye Inverted Triangle Kiri & Kanan)
-  for (const jalurUnderEye of [
-    JALUR_ZONA_WAJAH.underEyeKiri,
-    JALUR_ZONA_WAJAH.underEyeKanan,
-  ]) {
-    gambarJalurLandmark(
-      oCtx,
-      landmarks,
-      jalurUnderEye,
-      lebarCanvas,
-      tinggiCanvas,
-      cermin,
-      true,
-      offsetX,
-      offsetY
-    );
-    oCtx.fillStyle = "rgba(255, 247, 226, 0.46)";
+  const infoWarna = DAFTAR_WARNA_FOUNDATION.find((w) => w.kode === warnaFoundation)
+    ?? DAFTAR_WARNA_FOUNDATION[1];
+  const [r, g, b] = infoWarna.rgb;
+  const oCtx = off.ctx;
+  oCtx.save();
+  gambarJalurLandmark(oCtx, landmarks, JALUR_ZONA_WAJAH.ovalWajah, lebarCanvas, tinggiCanvas, cermin, true);
+  oCtx.fillStyle = `rgba(${r}, ${g}, ${b}, 0.20)`;
+  oCtx.fill();
+  oCtx.globalCompositeOperation = "destination-out";
+  oCtx.fillStyle = "#000";
+  for (const { x, y, rx, ry, rotasi } of zona) {
+    oCtx.beginPath();
+    oCtx.ellipse(x, y, rx * 1.2, ry * 1.2, rotasi, 0, Math.PI * 2);
     oCtx.fill();
   }
-
-  // 4. Highlight Puncak Tulang Pipi Atas (116->117->118 & 345->346->347)
-  oCtx.save();
-  oCtx.strokeStyle = "rgba(255, 249, 234, 0.50)";
-  oCtx.lineWidth = Math.max(4, lebarWajah * 0.038 * faktorSkala);
-  for (const jalurPipiAtas of [
-    JALUR_ZONA_WAJAH.tulangPipiHighlightKiri,
-    JALUR_ZONA_WAJAH.tulangPipiHighlightKanan,
-  ]) {
-    gambarJalurLandmark(
-      oCtx,
-      landmarks,
-      jalurPipiAtas,
-      lebarCanvas,
-      tinggiCanvas,
-      cermin,
-      false,
-      offsetX,
-      offsetY
-    );
-    oCtx.stroke();
-  }
   oCtx.restore();
 
-  oCtx.restore();
-
-  // Komposit dengan Gaussian blur + blend mode SCREEN & SOFT-LIGHT sehingga tampak berkilau alami
-  const blurHighlight = Math.max(6, Math.min(18, lebarWajah * 0.048));
   kompositLapisanAirbrush({
     ctxTarget: ctx,
     offCanvas: off.canvas,
@@ -1482,60 +1425,10 @@ function gambarLapisanHighlight(k: KonteksRenderTahap) {
     tinggiCanvas,
     lebarWajah,
     cermin,
-    blurPx: blurHighlight,
-    blendMode: "screen",
-    alpha: intensitas * 0.58,
-    blendModeKedua: "soft-light",
-    alphaKedua: intensitas * 0.45,
+    blurPx: Math.max(3, lebarWajah * 0.014),
+    blendMode: "soft-light",
+    alpha: intensitas * 0.5,
   });
-}
-
-/**
- * Lapisan Tahap 6: Bedak Velvet Matte Pengunci Riasan
- * Mengunci foundation dengan efek satin-matte lembut di luar area highlight.
- */
-function gambarLapisanBedakMatte(k: KonteksRenderTahap) {
-  const {
-    ctx,
-    lebarCanvas,
-    tinggiCanvas,
-    landmarks,
-    lebarWajah,
-    sudutKepala,
-    cermin,
-    intensitas,
-    offsetX,
-    offsetY,
-    warnaFoundation,
-  } = k;
-
-  const infoWarna =
-    DAFTAR_WARNA_FOUNDATION.find((w) => w.kode === warnaFoundation) ??
-    DAFTAR_WARNA_FOUNDATION[1];
-  const [r, g, b] = infoWarna.rgb;
-
-  ctx.save();
-  ctx.globalCompositeOperation = "soft-light";
-  ctx.globalAlpha = intensitas * 0.55;
-
-  // Bedak tabur + padat matte halus di area luar highlight (pipi bawah, dagu, samping dahi)
-  for (const idxBedak of [50, 280, 205, 425, 152, 103, 332]) {
-    const lm = landmarks[idxBedak];
-    if (!lm) continue;
-    const p = kePikselCanvas(lm, lebarCanvas, tinggiCanvas, cermin);
-    gambarBercakHalus({
-      ctx,
-      x: p.x + offsetX,
-      y: p.y + offsetY,
-      rx: lebarWajah * 0.2,
-      ry: lebarWajah * 0.15,
-      rotasi: sudutKepala,
-      warnaTengah: `rgba(${Math.min(255, r + 14)}, ${Math.min(255, g + 12)}, ${Math.min(255, b + 10)}, 0.32)`,
-      warnaTengah2: `rgba(${r}, ${g}, ${b}, 0.12)`,
-    });
-  }
-
-  ctx.restore();
 }
 
 /**
@@ -1613,59 +1506,27 @@ function renderSatuTahapSikatri(
     return;
   }
 
-  if (tahap === 1) {
-    // Tahap 1: WebGL GPU Bilateral Pore Blur (~0.44) + hydrating primer veil
-    if (k.tampilkanSiluetSintetis) {
-      gambarLapisanKelainanKulit(k, 0.75);
-    }
+  if (tahap === 1 || tahap === 2) {
     gambarLapisanPrimer(k);
-    return;
-  }
-
-  if (tahap === 2) {
-    // Tahap 2: WebGL GPU Pore Blur (~0.45) + airbrushed Mint Green & Peach-Orange Color Corrector
-    if (k.tampilkanSiluetSintetis) {
-      gambarLapisanKelainanKulit(k, 0.55);
+    if (k.simulasikanKelainanKulit) {
+      gambarLapisanKelainanKulit(k, tahap === 1 ? 0.86 : 0.64);
     }
-    renderWebGLBeautySkin({
-      ctxTarget: k.ctx,
-      video: k.video,
-      landmarks: k.landmarks,
-      lebarCanvas: k.lebarCanvas,
-      tinggiCanvas: k.tinggiCanvas,
-      cermin: k.cermin,
-      uSmoothStrength: 0.46 * k.kehalusanWebgl,
-      uFoundationColor: [244, 226, 214],
-      uFoundationAlpha: 0.06 * k.intensitas,
-      uMatteStrength: 0.2,
-      uBrighten: 0.03 * k.intensitas,
-    });
-    gambarLapisanKorektor(k, 1.0);
+    if (tahap === 2) gambarLapisanKorektor(k);
     return;
   }
 
-  // Tahap 3, 4, 5, 6: Full GPU WebGL Bilateral Skin Smoothing + Luminance-Preserving Foundation Evening
-  const uSmoothStrength =
-    tahap === 3 ? 0.78 : tahap === 4 || tahap === 5 ? 0.81 : 0.86;
-  const uMatteStrength = tahap >= 6 ? 0.68 : 0.28;
-
+  const zonaHighlight = tahap >= 5 ? hitungZonaHighlight(k) : [];
   gambarLapisanFoundation(k, {
-    uSmoothStrength,
-    uMatteStrength,
+    uSmoothStrength: tahap === 3 ? 0.78 : 0.81,
+    uMatteStrength: 0.28,
+    zonaHighlight: tahap >= 6 ? zonaHighlight : undefined,
   });
 
-  if (tahap >= 4) {
-    gambarLapisanShading(k);
-  }
-  if (tahap >= 5) {
-    gambarLapisanHighlight(k);
-  }
-  if (tahap >= 6) {
-    gambarLapisanBedakMatte(k);
-    if (tambahSentuhanBeauty) {
-      gambarSentuhanAkhirBeauty(k);
-    }
-  }
+  if (k.simulasikanKelainanKulit) gambarLapisanKelainanKulit(k, 0.17);
+  if (tahap >= 4) gambarLapisanShading(k);
+  if (tahap >= 6) gambarLapisanBedakMatte(k, zonaHighlight);
+  if (tahap >= 5) gambarLapisanHighlight(k, zonaHighlight);
+  if (tahap >= 6 && tambahSentuhanBeauty) gambarSentuhanAkhirBeauty(k);
 }
 
 /**
@@ -2132,20 +1993,6 @@ function gambarGarisPanduanTahap(opsi: {
     );
     ctx.stroke();
 
-    const lmUjung = landmarks[JALUR_ZONA_WAJAH.ujungHidungHighlight];
-    if (lmUjung) {
-      const pUjung = kePikselCanvas(lmUjung, lebarCanvas, tinggiCanvas, cermin);
-      ctx.setLineDash([]);
-      ctx.beginPath();
-      ctx.arc(
-        pUjung.x,
-        pUjung.y,
-        Math.max(3.2, lebarWajah * 0.02),
-        0,
-        Math.PI * 2
-      );
-      ctx.stroke();
-    }
     ctx.restore();
 
     gambarCalloutStudio({
@@ -2215,7 +2062,7 @@ function gambarPembagiSplitScreen(opsi: {
     tinggiCanvas,
     splitX,
     labelKiri = "SEBELUM (Tahap 0)",
-    labelKanan = "SESUDAH (WebGL)",
+    labelKanan = "SESUDAH (Tahap 6)",
   } = opsi;
   ctx.save();
 
@@ -2423,6 +2270,7 @@ export function gambarOverlaySikatri({
     warnaFoundation,
     titikJerawatKustom,
     tampilkanSiluetSintetis,
+    simulasikanKelainanKulit: !presetBeautyMateri || tampilkanSiluetSintetis,
   };
 
   // 3. Mode Khusus Embedded Live Beauty Filter di Halaman Materi (/materi/[id])
@@ -2473,8 +2321,9 @@ export function gambarOverlaySikatri({
   if (!tahanWajahAsli) {
     if (tahap === 7) {
       // Tahap 7 (8/8): Split-Screen Vertikal: Kiri Tahap 0 (Sebelum), Kanan Tahap 6 (Full WebGL Beauty Sesudah)
-      const splitRatio = Math.min(0.88, Math.max(0.12, posisiSplitPersen / 100));
-      const splitX = Math.round(lebarCanvas * splitRatio);
+      const tengahWajah = kePikselCanvas(landmarks[168], lebarCanvas, tinggiCanvas, cermin).x;
+      const geserSplit = (posisiSplitPersen / 100 - 0.5) * lebarWajah;
+      const splitX = Math.round(Math.max(lebarCanvas * 0.12, Math.min(lebarCanvas * 0.88, tengahWajah + geserSplit)));
 
       // Sisi Kiri: Tahap 0 (Sebelum)
       ctx.save();
@@ -2489,7 +2338,7 @@ export function gambarOverlaySikatri({
       ctx.beginPath();
       ctx.rect(splitX, 0, lebarCanvas - splitX, tinggiCanvas);
       ctx.clip();
-      renderSatuTahapSikatri(6, konteksTahap, true);
+      renderSatuTahapSikatri(6, konteksTahap);
       ctx.restore();
 
       gambarPembagiSplitScreen({
@@ -2499,7 +2348,7 @@ export function gambarOverlaySikatri({
         splitX,
       });
     } else {
-      renderSatuTahapSikatri(tahap, konteksTahap, tahap === 6);
+      renderSatuTahapSikatri(tahap, konteksTahap);
     }
   }
 
@@ -2690,6 +2539,15 @@ function gambarVisualDebug({
   ctx.restore();
 }
 
+export function bidangPratinjauKamera(lebar: number, tinggi: number, lebarTampil: number, tinggiTampil: number) {
+  if (lebarTampil <= 0 || tinggiTampil <= 0) return { x: 0, y: 0, lebar, tinggi };
+
+  const skala = Math.max(lebarTampil / lebar, tinggiTampil / tinggi);
+  const lebarPotong = Math.min(lebar, lebarTampil / skala);
+  const tinggiPotong = Math.min(tinggi, tinggiTampil / skala);
+  return { x: (lebar - lebarPotong) / 2, y: (tinggi - tinggiPotong) / 2, lebar: lebarPotong, tinggi: tinggiPotong };
+}
+
 /**
  * Menggabungkan frame video kamera dan hasil filter AR rias wajah sikatri korektif (termasuk WebGL smoothing)
  * ke satu PNG (Data URL) secara lokal di perangkat peserta tanpa koneksi jaringan (FR-38 & NFR-06).
@@ -2701,6 +2559,7 @@ export function ambilFotoKomposit(opsi: {
   pengaturan: PengaturanOverlayAR;
   lebarFallback?: number;
   tinggiFallback?: number;
+  ukuranPratinjau?: { lebar: number; tinggi: number };
   tampilkanSiluetSintetis?: boolean;
 }): string {
   const {
@@ -2710,6 +2569,7 @@ export function ambilFotoKomposit(opsi: {
     pengaturan,
     lebarFallback = 640,
     tinggiFallback = 480,
+    ukuranPratinjau,
     tampilkanSiluetSintetis = false,
   } = opsi;
 
@@ -2767,5 +2627,16 @@ export function ambilFotoKomposit(opsi: {
     });
   }
 
-  return canvasKomposit.toDataURL("image/png");
+  if (!ukuranPratinjau) return canvasKomposit.toDataURL("image/png");
+
+  const bidang = bidangPratinjauKamera(lebar, tinggi, ukuranPratinjau.lebar, ukuranPratinjau.tinggi);
+  if (bidang.lebar === lebar && bidang.tinggi === tinggi) return canvasKomposit.toDataURL("image/png");
+
+  const foto = document.createElement("canvas");
+  foto.width = Math.max(1, Math.round(bidang.lebar));
+  foto.height = Math.max(1, Math.round(bidang.tinggi));
+  const hasil = foto.getContext("2d");
+  if (!hasil) return "";
+  hasil.drawImage(canvasKomposit, bidang.x, bidang.y, bidang.lebar, bidang.tinggi, 0, 0, foto.width, foto.height);
+  return foto.toDataURL("image/png");
 }

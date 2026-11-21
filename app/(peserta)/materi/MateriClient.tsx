@@ -1,12 +1,14 @@
 "use client";
 
+import { kepalaPermintaanPeserta } from "@/lib/cakupan-peserta";
+import { usePesertaId } from "@/components/ui/CakupanPeserta";
+
 import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import {
   FileText,
   Layers,
   ShieldCheck,
-  ExternalLink,
   Clock,
   CheckCircle2,
   ArrowRight,
@@ -15,22 +17,20 @@ import {
 } from "lucide-react";
 import { Header } from "@/components/ui/Header";
 import { Card } from "@/components/ui/Card";
-import { Button } from "@/components/ui/Button";
+import { ButtonLink } from "@/components/ui/Button";
 import {
   bacaProgresLokal,
   gabungProgresLokal,
-  kirimAtauAntreProgres,
   tandaiMateriLokal,
 } from "@/lib/progres-lokal";
 import type { KontenMateriJson, ProgresMateriServer } from "@/lib/konten-types";
-import { BeforeAfterStudioCard } from "./BeforeAfterStudioCard";
+import { BeforeAfterStudioCard, ContohGambarMateri } from "./BeforeAfterStudioCard";
 import { getMateriStudioVisual } from "./materiVisuals";
 
 export interface MateriItem {
   id: string;
   urutan: number;
   judul: string;
-  geniallyUrl: string;
   ringkasan?: string;
   estimasiMenit?: number;
   kontenJson?: KontenMateriJson | null;
@@ -47,6 +47,7 @@ function IkonMateri({ index }: { index: number }) {
 }
 
 export function MateriClient({ daftarMateri }: MateriClientProps) {
+  const pesertaId = usePesertaId();
   const [materiDibuka, setMateriDibuka] = useState<string[]>([]);
   const [progresMap, setProgresMap] = useState<
     Record<string, ProgresMateriServer>
@@ -56,9 +57,9 @@ export function MateriClient({ daftarMateri }: MateriClientProps) {
   );
 
   useEffect(() => {
-    setMateriDibuka(bacaProgresLokal().materiIds);
+    setMateriDibuka(bacaProgresLokal(pesertaId).materiIds);
 
-    fetch("/api/konten")
+    fetch("/api/konten", { headers: kepalaPermintaanPeserta(pesertaId) })
       .then((res) => (res.ok ? res.json() : null))
       .then(
         (
@@ -72,7 +73,7 @@ export function MateriClient({ daftarMateri }: MateriClientProps) {
               map[m.materiId] = m;
             }
             setProgresMap(map);
-            const gabungan = gabungProgresLokal({
+            const gabungan = gabungProgresLokal(pesertaId, {
               materiIds: data.progres.materi.map((m) => m.materiId),
             });
             setMateriDibuka(gabungan.materiIds);
@@ -80,20 +81,24 @@ export function MateriClient({ daftarMateri }: MateriClientProps) {
         }
       )
       .catch(() => {});
-  }, []);
+  }, [pesertaId]);
 
   const materiTerpilih =
     daftarMateri.find((m) => m.id === terpilihId) ?? daftarMateri[0] ?? null;
 
   const catatBuka = (materiId: string) => {
-    const updated = tandaiMateriLokal(materiId);
+    const updated = tandaiMateriLokal(pesertaId, materiId);
     setMateriDibuka(updated.materiIds);
-    kirimAtauAntreProgres("/api/progres/materi", { materiId }).catch(() => {});
   };
 
+  const studioVisual = materiTerpilih && getMateriStudioVisual(materiTerpilih.urutan);
+  const contoh = materiTerpilih?.kontenJson?.bagian.find((bagian) => bagian.contohGambar)?.contohGambar;
+
   const jumlahSelesai = daftarMateri.filter(
-    (m) => progresMap[m.id]?.selesai || materiDibuka.includes(m.id)
+    (m) => m.kontenJson && progresMap[m.id]?.selesai
   ).length;
+
+  const jumlahTersedia = daftarMateri.filter(({ kontenJson }) => kontenJson).length;
 
   return (
     <>
@@ -117,7 +122,7 @@ export function MateriClient({ daftarMateri }: MateriClientProps) {
           <div className="shrink-0 inline-flex items-center gap-2 rounded-md border border-garis bg-permukaan px-3 py-1.5 text-xs font-semibold text-teks tabular-nums">
             <BookOpen className="h-4 w-4 text-utama" aria-hidden="true" />
             <span>
-              {jumlahSelesai} dari {daftarMateri.length} modul dibuka
+              {jumlahSelesai} dari {jumlahTersedia} modul selesai
             </span>
           </div>
         </div>
@@ -135,7 +140,8 @@ export function MateriClient({ daftarMateri }: MateriClientProps) {
               {daftarMateri.map((materi, idx) => {
                 const prog = progresMap[materi.id];
                 const sudah = Boolean(prog) || materiDibuka.includes(materi.id);
-                const selesai = Boolean(prog?.selesai);
+                const tersedia = Boolean(materi.kontenJson);
+                const selesai = tersedia && Boolean(prog?.selesai);
                 const aktif = materiTerpilih?.id === materi.id;
 
                 return (
@@ -173,7 +179,7 @@ export function MateriClient({ daftarMateri }: MateriClientProps) {
                           href={`/materi/${materi.id}`}
                           onClick={() => {
                             setTerpilihId(materi.id);
-                            catatBuka(materi.id);
+                            if (tersedia) catatBuka(materi.id);
                           }}
                           className="mt-1 block font-bold text-teks hover:text-utama transition-colors leading-snug"
                         >
@@ -204,20 +210,23 @@ export function MateriClient({ daftarMateri }: MateriClientProps) {
                               />
                             )}
                             <span>
-                              {selesai && prog?.skorKuis != null
+                              {!tersedia
+                                ? "Sedang disiapkan"
+                                : selesai && prog?.skorKuis != null
                                 ? `Selesai · Kuis ${prog.skorKuis}`
                                 : sudah
-                                  ? "Sudah dibuka"
+                                  ? selesai ? "Selesai" : "Sudah dibuka"
                                   : "Belum dibuka"}
                             </span>
                           </span>
 
                           <Link
                             href={`/materi/${materi.id}`}
-                            onClick={() => catatBuka(materi.id)}
-                            className="inline-flex items-center gap-1 text-xs font-bold text-utama hover:underline"
+                            onClick={() => tersedia && catatBuka(materi.id)}
+                            aria-label={tersedia ? `Pelajari ${materi.judul}` : `Lihat status ${materi.judul}`}
+                            className="inline-flex min-h-11 min-w-11 items-center gap-1 rounded-md px-2 text-xs font-bold text-utama hover:bg-utama-muda/50 hover:underline"
                           >
-                            <span>Pelajari</span>
+                            <span>{tersedia ? "Pelajari" : "Lihat status"}</span>
                             <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
                           </Link>
                         </div>
@@ -248,7 +257,7 @@ export function MateriClient({ daftarMateri }: MateriClientProps) {
                       )}
                     </div>
 
-                    {progresMap[materiTerpilih.id]?.skorKuis != null && (
+                    {materiTerpilih.kontenJson && progresMap[materiTerpilih.id]?.skorKuis != null && (
                       <div className="inline-flex items-center gap-1.5 rounded-[12px] bg-sukses-muda px-3 py-2 text-xs font-bold text-sukses">
                         <Award className="h-4 w-4" aria-hidden="true" />
                         <span>
@@ -258,11 +267,11 @@ export function MateriClient({ daftarMateri }: MateriClientProps) {
                     )}
                   </div>
 
-                  {/* Foto Studio Sebelum vs Sesudah */}
-                  <BeforeAfterStudioCard
-                    visual={getMateriStudioVisual(materiTerpilih.urutan)}
-                    compact
-                  />
+                  {!materiTerpilih.kontenJson && (
+                    <p className="text-sm text-teks-redup">Isi modul sedang disiapkan.</p>
+                  )}
+                  {materiTerpilih.kontenJson && studioVisual && <BeforeAfterStudioCard visual={studioVisual} compact />}
+                  {contoh && <ContohGambarMateri {...contoh} />}
 
                   {/* Tujuan Pembelajaran */}
                   {materiTerpilih.kontenJson?.tujuanPembelajaran &&
@@ -315,35 +324,15 @@ export function MateriClient({ daftarMateri }: MateriClientProps) {
                       </div>
                     )}
 
-                  <div className="flex flex-wrap items-center gap-3 pt-2">
-                    <Link
+                  <div className="pt-2">
+                    <ButtonLink
                       href={`/materi/${materiTerpilih.id}`}
-                      onClick={() => catatBuka(materiTerpilih.id)}
-                      className="flex-1 min-w-[200px]"
+                      onClick={() => materiTerpilih.kontenJson && catatBuka(materiTerpilih.id)}
+                      fullWidth
+                      rightIcon={<ArrowRight className="h-4 w-4" aria-hidden="true" />}
                     >
-                      <Button
-                        type="button"
-                        variant="primary"
-                        fullWidth
-                        rightIcon={<ArrowRight className="h-4 w-4" />}
-                      >
-                        Buka Modul Interaktif
-                      </Button>
-                    </Link>
-
-                    {materiTerpilih.geniallyUrl &&
-                      !materiTerpilih.geniallyUrl.includes("TODO") && (
-                        <a
-                          href={materiTerpilih.geniallyUrl}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          onClick={() => catatBuka(materiTerpilih.id)}
-                          className="inline-flex min-h-[48px] items-center gap-1.5 rounded-[14px] border border-garis bg-permukaan px-4 text-xs font-semibold text-teks-redup hover:border-utama hover:text-utama transition-colors"
-                        >
-                          <span>Buka di browser</span>
-                          <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
-                        </a>
-                      )}
+                      {materiTerpilih.kontenJson ? "Buka Modul Interaktif" : "Lihat status"}
+                    </ButtonLink>
                   </div>
                 </Card>
               </div>

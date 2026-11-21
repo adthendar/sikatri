@@ -51,6 +51,9 @@ model Instruktur {
   email      String     @unique
   createdAt  DateTime   @default(now()) @map("created_at")
   angkatan   Angkatan[]
+  tugasAngkatan PengajarAngkatan[]
+  koreksiNilai KoreksiNilaiTes[]
+  penilaianPraktik PenilaianPraktik[]
 
   @@map("instruktur")
 }
@@ -67,9 +70,23 @@ model Angkatan {
   instrukturId   String     @map("instruktur_id") @db.Uuid
   instruktur     Instruktur @relation(fields: [instrukturId], references: [id])
   peserta        Peserta[]
+  instrumenTes   InstrumenTesAngkatan[]
+  pengajar       PengajarAngkatan[]
+  demo           Boolean    @default(false)
   createdAt      DateTime   @default(now()) @map("created_at")
 
   @@map("angkatan")
+}
+
+model PengajarAngkatan {
+  angkatanId    String     @map("angkatan_id") @db.Uuid
+  instrukturId  String     @map("instruktur_id") @db.Uuid
+  angkatan      Angkatan   @relation(fields: [angkatanId], references: [id], onDelete: Cascade)
+  instruktur    Instruktur @relation(fields: [instrukturId], references: [id], onDelete: Cascade)
+
+  @@id([angkatanId, instrukturId])
+  @@index([instrukturId])
+  @@map("pengajar_angkatan")
 }
 
 model Peserta {
@@ -80,6 +97,8 @@ model Peserta {
   kodeAksesHash  String    @map("kode_akses_hash")        // hash bcrypt dari kode akses 6 karakter
   namaPanggilan  String?   @map("nama_panggilan")         // opsional, hanya untuk sapaan
   persetujuanAt  DateTime? @map("persetujuan_at")         // waktu peserta menyetujui informed consent
+  persetujuanVersi String? @map("persetujuan_versi")
+  riwayatPersetujuan PersetujuanPeserta[]
   lastLoginAt    DateTime? @map("last_login_at")
   gagalLogin     Int       @default(0) @map("gagal_login")        // FR-02: hitung percobaan login gagal berturut-turut
   terkunciSampai DateTime? @map("terkunci_sampai")                // FR-02: waktu selesai kunci 10 menit
@@ -89,6 +108,8 @@ model Peserta {
   progresLangkah ProgresLangkah[]
   statusTes      StatusTes[]
   sesiAR         SesiAR[]
+  mutasiProgres  MutasiProgres[]
+  penilaianPraktik PenilaianPraktik[]
 
   @@index([angkatanId])
   @@map("peserta")
@@ -154,7 +175,72 @@ model TautanTes {
   @@map("tautan_tes")
 }
 
+enum JenisKontenEditor {
+  MATERI
+  TES
+}
+
+model DrafKonten {
+  jenis     JenisKontenEditor
+  targetId  String            @map("target_id") @db.Uuid
+  revisi    String            @default(uuid()) @db.Uuid
+  isi       Json
+
+  @@id([jenis, targetId])
+  @@map("draf_konten")
+}
+
+model VersiKonten {
+  jenis          JenisKontenEditor
+  targetId       String            @map("target_id") @db.Uuid
+  nomor          Int
+  isi            Json
+  penerbitId     String?           @map("penerbit_id") @db.Uuid
+  diterbitkanAt  DateTime          @default(now()) @map("diterbitkan_at")
+
+  @@id([jenis, targetId, nomor])
+  @@map("versi_konten")
+}
+
+model InstrumenTesAngkatan {
+  id          String   @id @default(uuid()) @db.Uuid
+  angkatanId  String   @map("angkatan_id") @db.Uuid
+  angkatan    Angkatan @relation(fields: [angkatanId], references: [id], onDelete: Cascade)
+  jenis       JenisTes
+  judul       String
+  deskripsi   String
+  durasiMenit Int      @map("durasi_menit")
+  url         String
+  soalJson    Json?    @map("soal_json")
+  dibuatAt    DateTime @default(now()) @map("dibuat_at")
+  hasil       StatusTes[]
+
+  @@unique([angkatanId, jenis])
+  @@map("instrumen_tes_angkatan")
+}
+
 // ---------- PROGRES DAN LOG PEMAKAIAN ----------
+
+model PersetujuanPeserta {
+  pesertaId String   @map("peserta_id") @db.Uuid
+  peserta   Peserta  @relation(fields: [pesertaId], references: [id], onDelete: Cascade)
+  versi     String
+  waktu     DateTime @default(now())
+
+  @@id([pesertaId, versi])
+  @@map("persetujuan_peserta")
+}
+
+model MutasiProgres {
+  pesertaId String   @map("peserta_id") @db.Uuid
+  jenis     String
+  permintaanId String @map("permintaan_id")
+  peserta   Peserta  @relation(fields: [pesertaId], references: [id], onDelete: Cascade)
+  dibuatAt  DateTime @default(now()) @map("dibuat_at")
+
+  @@id([pesertaId, jenis, permintaanId])
+  @@map("mutasi_progres")
+}
 
 model ProgresMateri {
   pesertaId        String   @map("peserta_id") @db.Uuid
@@ -185,6 +271,23 @@ model ProgresLangkah {
 }
 
 // Menyimpan status pengerjaan, nilai, dan jawaban evaluasi bawaan aplikasi.
+model PenilaianPraktik {
+  pesertaId    String     @map("peserta_id") @db.Uuid
+  peserta      Peserta    @relation(fields: [pesertaId], references: [id], onDelete: Cascade)
+  revisi       Int
+  instrukturId String     @map("instruktur_id") @db.Uuid
+  instruktur   Instruktur @relation(fields: [instrukturId], references: [id], onDelete: Restrict)
+  versiRubrik  String     @map("versi_rubrik")
+  indikator    Json
+  nilai        Int
+  catatan      String
+  dinilaiAt    DateTime   @default(now()) @map("dinilai_at")
+
+  @@id([pesertaId, revisi])
+  @@index([instrukturId])
+  @@map("penilaian_praktik")
+}
+
 model StatusTes {
   pesertaId   String    @map("peserta_id") @db.Uuid
   jenis       JenisTes
@@ -195,9 +298,31 @@ model StatusTes {
   benar       Int?
   totalSoal   Int?      @map("total_soal")
   jawabanJson Json?     @map("jawaban_json")
+  instrumenId String?   @map("instrumen_id") @db.Uuid
+  instrumen   InstrumenTesAngkatan? @relation(fields: [instrumenId], references: [id], onDelete: Restrict)
+
+  revisiNilai Int       @default(0) @map("revisi_nilai")
+  koreksi     KoreksiNilaiTes[]
 
   @@id([pesertaId, jenis])
   @@map("status_tes")
+}
+
+model KoreksiNilaiTes {
+  pesertaId    String     @map("peserta_id") @db.Uuid
+  jenis        JenisTes
+  revisi       Int
+  status       StatusTes  @relation(fields: [pesertaId, jenis], references: [pesertaId, jenis], onDelete: Cascade)
+  instrukturId String     @map("instruktur_id") @db.Uuid
+  instruktur   Instruktur @relation(fields: [instrukturId], references: [id], onDelete: Restrict)
+  nilaiSebelum Float      @map("nilai_sebelum")
+  nilaiSesudah Float      @map("nilai_sesudah")
+  alasan       String
+  dibuatAt     DateTime   @default(now()) @map("dibuat_at")
+
+  @@id([pesertaId, jenis, revisi])
+  @@index([instrukturId])
+  @@map("koreksi_nilai_tes")
 }
 
 model SesiAR {
@@ -218,6 +343,7 @@ model SesiAR {
 
 model EventAR {
   id        BigInt        @id @default(autoincrement())
+  idLokal   String?       @map("id_lokal") @db.Uuid
   sesiId    String        @map("sesi_id") @db.Uuid
   sesi      SesiAR        @relation(fields: [sesiId], references: [id], onDelete: Cascade)
   waktu     DateTime      @default(now())
@@ -227,6 +353,7 @@ model EventAR {
   jangkar   Jangkar?
   data      Json?         // contoh: {"ukuran":28,"rotasi":-10,"opasitas":90}
 
+  @@unique([sesiId, idLokal])
   @@index([sesiId])
   @@map("event_ar")
 }

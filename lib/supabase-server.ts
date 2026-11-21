@@ -2,6 +2,7 @@ import { createServerClient } from "@supabase/ssr";
 import { createClient } from "@supabase/supabase-js";
 import { cookies } from "next/headers";
 import { prisma } from "@/lib/prisma";
+import { opsiCookieInstruktur } from "@/lib/session";
 
 const SIKATRI_BUCKET = "sikatri";
 const MAX_UPLOAD_BYTES = 2 * 1024 * 1024; // 2 MB sesuai konfigurasi bucket
@@ -22,6 +23,7 @@ export async function createSupabaseServerClient() {
   const cookieStore = await cookies();
 
   return createServerClient(url, anonKey, {
+    cookieOptions: opsiCookieInstruktur,
     cookies: {
       getAll() {
         return cookieStore.getAll();
@@ -65,7 +67,7 @@ export async function getInstrukturSession() {
     }
 
     const instruktur = await prisma.instruktur.findUnique({
-      where: { email: user.email },
+      where: { authUserId: user.id },
     });
 
     if (!instruktur) {

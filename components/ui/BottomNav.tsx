@@ -40,7 +40,7 @@ export function BottomNav() {
                 key={item.href}
                 href={item.href}
                 aria-current={isActive ? "page" : undefined}
-                className="group flex flex-col items-center justify-center -mt-6 focus-visible:outline-none"
+                className="group flex min-w-0 flex-col items-center justify-center -mt-6 rounded-lg"
               >
                 <span
                   className={[
@@ -48,7 +48,7 @@ export function BottomNav() {
                     isActive ? "bg-utama-gelap" : "",
                   ].join(" ")}
                 >
-                  <Icon className="h-7 w-7" strokeWidth={2} />
+                  <Icon aria-hidden="true" className="h-7 w-7" strokeWidth={2} />
                 </span>
                 <span
                   className={[
@@ -68,13 +68,13 @@ export function BottomNav() {
               href={item.href}
               aria-current={isActive ? "page" : undefined}
               className={[
-                "flex min-h-[48px] flex-col items-center justify-center gap-1 rounded-[12px] transition-colors",
+                "flex min-h-[48px] min-w-0 flex-col items-center justify-center gap-1 rounded-[12px] transition-colors",
                 isActive
                   ? "text-utama font-semibold"
                   : "text-teks-redup hover:text-teks font-medium",
               ].join(" ")}
             >
-              <Icon className="h-5 w-5" strokeWidth={isActive ? 2.25 : 1.9} />
+              <Icon aria-hidden="true" className="h-5 w-5" strokeWidth={isActive ? 2.25 : 1.9} />
               <span className="text-[11px] leading-tight">{item.label}</span>
             </Link>
           );

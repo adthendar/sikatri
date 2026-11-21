@@ -1,6 +1,7 @@
 # Sikatri AR Lab
 
-**Media Hybrid Genially dan AR Rias Wajah Sikatri Berbasis Web (PWA)**  
+**Aplikasi Belajar Rias Wajah Sikatri Berbasis Web (PWA)**
+
 Dikembangkan untuk pelatihan berbasis kompetensi kejuruan **Tata Kecantikan** di **UPT BLK Jember** dalam rangka penelitian tesis S2 Teknologi Pembelajaran oleh **Kharisma Hermawati, S.Pd.**
 
 ---
@@ -10,21 +11,21 @@ Dikembangkan untuk pelatihan berbasis kompetensi kejuruan **Tata Kecantikan** di
 - **Aplikasi Peserta (Mobile-First PWA, target 360 x 800 px):**
   - Login dengan kode peserta dan kode akses 6 karakter (cookie JWT `httpOnly`, lockout 10 menit setelah 5 kali salah).
   - Halaman persetujuan penggunaan (*informed consent*) pada login pertama.
-  - **Beranda:** sapaan personal lokal, progres 4 langkah belajar, dan tombol **Pasang di HP** (PWA).
-  - **Materi (Genially):** daftar materi dari database, embed layar penuh, serta fallback *Buka di browser* jika offline atau diblokir iframe.
-  - **AR Studio (MediaPipe Face Landmarker + Canvas 2D):** deteksi 478 titik wajah secara lokal di browser, 7 titik jangkar, pilihan jenis sikatri, slider Ukuran/Rotasi/Transparansi/Geser Halus X & Y, mode cermin, reset, mode debug (`?debug=1`), auto-downgrade resolusi (FR-42), dan tombol **Ambil Foto**.
+  - **Beranda:** sapaan personal lokal, progres lima langkah belajar, dan tombol **Pasang di HP** (PWA).
+  - **Materi:** tiga bab interaktif dengan kuis, contoh visual, dan pintasan ke delapan tahap simulasi.
+  - **Studio AR:** kamera memproses wajah di perangkat. Ketuk pratinjau untuk mengikuti delapan tahap rias korektif, dari mengenali kondisi kulit sampai perbandingan sebelum–sesudah. Tersedia penempatan manual, mode cermin, **Ambil Foto**, dan penurunan resolusi otomatis.
   - **Galeri Lokal (IndexedDB):** seluruh foto hasil AR disimpan hanya di perangkat peserta (grid 2 kolom, unduh PNG, hapus satu/semua).
   - **Langkah Praktik:** daftar langkah bernomor, centang progres, dan pintasan **Lihat di AR**.
-  - **Tes dan Angket:** tautan eksternal Google Form untuk Pretest, Posttest, Angket Literasi Digital, dan Angket Efikasi Diri.
+  - **Tes dan Angket:** Pretest, Posttest, Angket Literasi Digital, dan Angket Efikasi Diri dapat diisi di Sikatri.
   - **Panduan & Tentang:** petunjuk penggunaan, tips pencahayaan, cara pasang PWA, dan pernyataan privasi.
 - **Dashboard Instruktur (Desktop-First & Responsif):**
   - Login aman dengan **Supabase Auth** (terverifikasi pada tabel `instruktur`).
   - **Ringkasan Angkatan:** kartu KPI, filter angkatan, tabel dari view `rekap_peserta`, dan tombol **Unduh CSV** siap olah SPSS/Excel.
-  - **Kelola Peserta:** buat angkatan baru + 16 kode peserta massal dengan kartu kode akses cetak sekali tampil, reset kode akses, serta hapus log angkatan pascapenelitian.
-  - **Kelola Konten:** CRUD Materi Genially, Tautan Tes, Jenis Sikatri (termasuk unggah PNG transparan ke Supabase Storage), dan Langkah Praktik.
+  - **Kelola Peserta:** buat angkatan, tambah siswa susulan hingga 50 per pengiriman, cetak kartu kode akses baru, reset kode, dan kelola penugasan pengajar serta log kelas.
+  - **Kelola Konten:** pengaturan materi, tes, langkah praktik, dan preset AR. Editor menyediakan draf, pratinjau peserta, dan riwayat penerbitan.
 - **Privasi & Keamanan Data Penelitian:**
   - **Data wajah tidak pernah meninggalkan HP peserta.** Tidak ada foto, video, atau landmark wajah yang dikirim ke server.
-  - Seluruh akses database dilakukan hanya dari server Next.js melalui Prisma. Seluruh 12 tabel mengaktifkan **Row Level Security (RLS)** tanpa policy publik, dan view `rekap_peserta` dicabut aksesnya dari role `public`, `anon`, dan `authenticated`.
+  - Seluruh akses database dilakukan hanya dari server Next.js melalui Prisma. Tabel aplikasi mengaktifkan **Row Level Security (RLS)** tanpa policy publik, dan view `rekap_peserta` dicabut aksesnya dari role `public`, `anon`, dan `authenticated`.
 
 ---
 
@@ -46,7 +47,7 @@ Dikembangkan untuk pelatihan berbasis kompetensi kejuruan **Tata Kecantikan** di
 ## Pengaturan Lokal
 
 ### 1. Prasyarat
-- Node.js 20 atau 22 (`node -v`)
+- Node.js 22 (`node -v`)
 - Proyek Supabase (PostgreSQL, Auth, Storage)
 
 ### 2. Instalasi Dependensi
@@ -76,12 +77,14 @@ Variabel yang diperlukan:
 npx prisma generate
 npx prisma db push
 
-# 2. Aktifkan RLS di semua 12 tabel dan buat view rekap_peserta
+# 2. Aktifkan RLS di tabel aplikasi dan buat view rekap_peserta
 npx prisma db execute --file prisma/supabase_rls_and_view.sql --schema prisma/schema.prisma
 
 # 3. Isi data awal (idempoten)
 npx prisma db seed
 ```
+
+Untuk mengisi materi, langkah praktik, preset AR, dan tes pada PostgreSQL uji tanpa akses Auth atau Storage Supabase, jalankan `npx prisma db seed -- --content-only` dengan `DATABASE_URL` mengarah ke database uji.
 
 ### 5. Menjalankan Server Pengembangan
 ```bash
@@ -102,15 +105,11 @@ npm run start
 
 ---
 
-## Akun Bawaan Hasil Seed
+## Membuat akun dan angkatan
 
-| Peran | Identitas / Kode | Kata Sandi / Kode Akses | Halaman Masuk |
-|---|---|---|---|
-| Instruktur | `instruktur@sikatri.id` | `Sikatri2026!` | `/instruktur/masuk` |
-| Validator Ahli (Demo) | `DEMO-01` | `DEMO01` | `/masuk` |
-| Peserta Angkatan 1 (`JBR-TK-01` s.d. `JBR-TK-16`) | `JBR-TK-01` .. `JBR-TK-16` | `TK01AA` .. `TK16AA` | `/masuk` |
+Seed standar menyediakan konten bawaan. Untuk akun instruktur baru, isi `SEED_INSTRUKTUR_PASSWORD` minimal 12 karakter sebelum menjalankan seed. Setelah masuk sebagai instruktur, buka **Peserta** untuk membuat angkatan dan kode akses.
 
-> **Penting:** Ganti kata sandi instruktur dan buat angkatan baru (dengan kode akses acak) lewat `/instruktur/peserta` sebelum perlakuan penelitian nyata dimulai.
+Untuk menguji dengan data contoh, gunakan database demo terpisah dan ikuti bagian inisialisasi pada [panduan deploy](DOCKER_DEPLOY.md).
 
 ---
 
@@ -149,14 +148,13 @@ npx playwright test
 5. Klik **Deploy**. Vercel otomatis menyediakan HTTPS (syarat wajib kamera `getUserMedia` dan instalasi PWA di HP peserta).
 6. Setelah deploy berhasil:
    - Buka URL produksi di Chrome Android.
-   - Uji login dengan `DEMO-01` / `DEMO01`, buka **AR Studio**, dan coba tombol **Pasang di HP**.
-   - Masuk ke `/instruktur/masuk` untuk mengganti placeholder `[JUDUL MATERI 1..3]`, tautan Google Form, langkah praktik, dan mengunggah PNG sikatri asli.
+   - Uji login dengan akun kelas uji, buka **AR Studio**, dan coba tombol **Pasang di HP**.
+   - Masuk ke `/masuk` sebagai instruktur. Buka **Kelola Konten** untuk menyunting modul, instrumen, langkah praktik, dan preset AR.
 
 ---
 
 ## Referensi Dokumen Proyek
 
 - `docs/FSD_Sikatri_AR_Lab.md` — Spesifikasi fungsional lengkap dan rencana uji black box
-- `docs/STACK.md` — Daftar teknologi mengikat
-- `docs/database/DATABASE.md` — ERD, kamus data, dan keterkaitan variabel tesis
-- `DECISIONS.md` — Catatan keputusan teknis selama implementasi
+- [Indeks dokumen](docs/README.md) memuat backlog, pengujian, dan acuan teknis aktif.
+- [Arsip keputusan teknis versi awal](DECISIONS.md)

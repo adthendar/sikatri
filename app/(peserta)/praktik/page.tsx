@@ -1,5 +1,6 @@
 import React from "react";
 import { unstable_cache } from "next/cache";
+import { connection } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { PraktikClient } from "./PraktikClient";
 
@@ -26,11 +27,12 @@ const getDaftarLangkah = unstable_cache(
       },
     });
   },
-  ["daftar-langkah-praktik-v2"],
+  ["daftar-langkah-praktik-v4"],
   { revalidate: 300 }
 );
 
 export default async function PraktikPage() {
+  await connection();
   const daftarLangkah = await getDaftarLangkah();
   return <PraktikClient daftarLangkah={daftarLangkah} />;
 }

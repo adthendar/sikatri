@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import {
   Plus,
@@ -23,6 +23,9 @@ interface AngkatanItem {
   kejuruan: string;
   lokasi: string;
   jumlahPeserta: number;
+  bisaAturPengajar: boolean;
+  demo: boolean;
+  pengajar: { nama: string; email: string }[];
 }
 
 interface PesertaItem {
@@ -81,11 +84,20 @@ export function PesertaClient({
   const [jumlahPeserta, setJumlahPeserta] = useState(16);
   const [buatLoading, setBuatLoading] = useState(false);
 
+  const [tambahUntuk, setTambahUntuk] = useState<string | null>(null);
+  const [jumlahTambahan, setJumlahTambahan] = useState("1");
+  const [tambahLoading, setTambahLoading] = useState(false);
+  const judulKartuAkses = useRef<HTMLHeadingElement>(null);
+
   // Kartu akses baru (hanya tampil sekali)
   const [kartuBaru, setKartuBaru] = useState<{
     namaAngkatan: string;
     daftar: KartuAksesBaru[];
   } | null>(null);
+
+  useEffect(() => {
+    if (kartuBaru) judulKartuAkses.current?.focus();
+  }, [kartuBaru]);
 
   // Reset kode (FR-92)
   const [resetLoadingId, setResetLoadingId] = useState<string | null>(null);
@@ -95,6 +107,8 @@ export function PesertaClient({
   const [konfirmasiHapusLog, setKonfirmasiHapusLog] =
     useState<AngkatanItem | null>(null);
   const [hapusLogLoading, setHapusLogLoading] = useState(false);
+  const [emailPengajar, setEmailPengajar] = useState("");
+  const [simpanPengajar, setSimpanPengajar] = useState(false);
 
   const pesertaTampil = useMemo(() => {
     if (filterAngkatan === "SEMUA") return pesertaList;
@@ -113,6 +127,9 @@ export function PesertaClient({
         kejuruan: string;
         lokasi: string;
         _count: { peserta: number };
+        bisaAturPengajar: boolean;
+        demo: boolean;
+        pengajar: AngkatanItem["pengajar"];
       }>;
       pesertaList: Array<{
         id: string;
@@ -134,6 +151,9 @@ export function PesertaClient({
         kejuruan: a.kejuruan,
         lokasi: a.lokasi,
         jumlahPeserta: a._count.peserta,
+        bisaAturPengajar: a.bisaAturPengajar,
+        demo: a.demo,
+        pengajar: a.pengajar,
       }))
     );
     setPesertaList(
@@ -205,6 +225,42 @@ export function PesertaClient({
     }
   };
 
+  const handleTambahPeserta = async (event: React.FormEvent) => {
+    event.preventDefault();
+    if (!angkatanAktif || tambahLoading) return;
+    setTambahLoading(true);
+    try {
+      const res = await fetch("/api/instruktur/peserta", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "tambah_peserta",
+          angkatanId: angkatanAktif.id,
+          jumlahPeserta: Number(jumlahTambahan),
+        }),
+      });
+      const data = (await res.json().catch(() => ({}))) as {
+        error?: string;
+        angkatan?: { id: string; nama: string };
+        pesertaBaru?: KartuAksesBaru[];
+      };
+      if (!res.ok || !data.angkatan || !data.pesertaBaru) {
+        showToast(data.error || "Peserta belum bisa ditambahkan.", "error");
+        return;
+      }
+
+      setKartuBaru({ namaAngkatan: data.angkatan.nama, daftar: data.pesertaBaru });
+      setFilterAngkatan(data.angkatan.id);
+      setTambahUntuk(null);
+      showToast(`${data.pesertaBaru.length} peserta ditambahkan.`, "success");
+      await muatUlangData();
+    } catch {
+      showToast("Koneksi terputus. Periksa daftar peserta sebelum mencoba lagi.", "error");
+    } finally {
+      setTambahLoading(false);
+    }
+  };
+
   const handleResetKode = async (peserta: PesertaItem) => {
     setResetLoadingId(peserta.id);
     try {
@@ -239,6 +295,29 @@ export function PesertaClient({
       showToast("Gagal terhubung ke server", "error");
     } finally {
       setResetLoadingId(null);
+    }
+  };
+
+  const aturPengajar = async (email: string, ditugaskan: boolean) => {
+    if (!angkatanAktif?.bisaAturPengajar) return;
+    setSimpanPengajar(true);
+    try {
+      const res = await fetch("/api/instruktur/peserta", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "atur_pengajar", angkatanId: angkatanAktif.id, email, ditugaskan,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || "Penugasan gagal disimpan.");
+      if (ditugaskan) setEmailPengajar("");
+      await muatUlangData();
+      showToast(ditugaskan ? "Pengajar ditambahkan." : "Akses pengajar dicabut.", "success");
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : "Penugasan gagal disimpan.", "error");
+    } finally {
+      setSimpanPengajar(false);
     }
   };
 
@@ -419,7 +498,7 @@ export function PesertaClient({
         <Card padding="lg" highlighted className="space-y-4">
           <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between print:hidden">
             <div>
-              <h2 className="font-judul text-xl font-bold text-teks">
+              <h2 ref={judulKartuAkses} tabIndex={-1} className="font-judul text-xl font-bold text-teks">
                 Kartu Akses: {kartuBaru.namaAngkatan}
               </h2>
               <p className="text-sm text-teks-redup">
@@ -497,25 +576,115 @@ export function PesertaClient({
             <option value="SEMUA">Semua Angkatan ({pesertaList.length})</option>
             {angkatanList.map((a) => (
               <option key={a.id} value={a.id}>
-                {a.nama} ({a.jumlahPeserta})
+                {a.nama}{a.demo ? " (Demo)" : ""} ({a.jumlahPeserta})
               </option>
             ))}
           </select>
         </div>
 
         {angkatanAktif && (
-          <Button
-            type="button"
-            variant="ghost"
-            size="sm"
-            leftIcon={<Trash2 className="h-4 w-4 text-bahaya" />}
-            onClick={() => setKonfirmasiHapusLog(angkatanAktif)}
-            className="text-bahaya hover:bg-bahaya/10"
-          >
-            Hapus Log Angkatan Ini
-          </Button>
+          <div className="flex flex-wrap gap-2">
+            <Button
+              type="button"
+              size="sm"
+              variant="secondary"
+              leftIcon={<Plus className="h-4 w-4" />}
+              aria-expanded={tambahUntuk === angkatanAktif.id}
+              onClick={() => {
+                setJumlahTambahan("1");
+                setTambahUntuk(tambahUntuk === angkatanAktif.id ? null : angkatanAktif.id);
+              }}
+            >
+              Tambah Peserta
+            </Button>
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              leftIcon={<Trash2 className="h-4 w-4 text-bahaya" />}
+              onClick={() => setKonfirmasiHapusLog(angkatanAktif)}
+              className="text-bahaya hover:bg-bahaya/10"
+            >
+              Hapus Log Angkatan Ini
+            </Button>
+          </div>
         )}
       </div>
+
+      {angkatanAktif && tambahUntuk === angkatanAktif.id && (
+        <Card padding="md" className="space-y-3 print:hidden">
+          <h2 className="font-semibold text-teks">Tambah peserta ke {angkatanAktif.nama}</h2>
+          {angkatanAktif.demo && (
+            <p className="text-sm text-teks-redup">Aktivitas angkatan demo dikecualikan dari rekap penelitian.</p>
+          )}
+          <form className="flex flex-wrap items-end gap-3" onSubmit={handleTambahPeserta}>
+            <label htmlFor="jumlahTambahan" className="space-y-1 text-sm font-medium text-teks">
+              <span>Jumlah peserta baru</span>
+              <input
+                id="jumlahTambahan"
+                type="number"
+                min={1}
+                max={50}
+                required
+                value={jumlahTambahan}
+                onChange={(event) => setJumlahTambahan(event.target.value)}
+                className="block min-h-[44px] w-32 rounded-lg border border-garis bg-permukaan px-3"
+              />
+            </label>
+            <Button type="submit" size="sm" loading={tambahLoading}>
+              Buat Kode Peserta
+            </Button>
+          </form>
+        </Card>
+      )}
+
+      {angkatanAktif?.bisaAturPengajar && (
+        <Card padding="md" className="space-y-3 print:hidden">
+          <h2 className="font-semibold text-teks">Pengajar tambahan</h2>
+          {angkatanAktif.pengajar.length > 0 && (
+            <ul className="divide-y divide-garis">
+              {angkatanAktif.pengajar.map(({ nama, email }) => (
+                <li key={email} className="flex flex-wrap items-center justify-between gap-2 py-2">
+                  <span className="break-all text-sm">{nama} ({email})</span>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    disabled={simpanPengajar}
+                    onClick={() => void aturPengajar(email, false)}
+                    aria-label={"Cabut akses " + nama}
+                  >
+                    Cabut akses
+                  </Button>
+                </li>
+              ))}
+            </ul>
+          )}
+          <form
+            className="flex flex-wrap items-end gap-2"
+            onSubmit={(event) => {
+              event.preventDefault();
+              void aturPengajar(emailPengajar, true);
+            }}
+          >
+            <label className="min-w-0 flex-1 space-y-1 text-sm font-medium" htmlFor="emailPengajar">
+              <span>Email instruktur terdaftar</span>
+              <input
+                id="emailPengajar"
+                type="email"
+                value={emailPengajar}
+                onChange={(event) => setEmailPengajar(event.target.value)}
+                required
+                maxLength={254}
+                className="block min-h-[44px] w-full rounded-xl border border-garis bg-permukaan px-3"
+              />
+            </label>
+            <Button type="submit" variant="soft" size="sm" loading={simpanPengajar}>
+              Tambah pengajar
+            </Button>
+          </form>
+        </Card>
+      )}
 
       {/* Tabel Peserta */}
       <Card padding="none" className="overflow-hidden print:hidden">
@@ -674,13 +843,11 @@ export function PesertaClient({
                   Hapus seluruh data log angkatan?
                 </h2>
                 <p className="mt-1 text-sm text-teks-redup">
-                  Seluruh log AR, progres materi, progres langkah, dan status
-                  tes untuk{" "}
+                  Log AR, progres belajar, hasil praktik, serta jawaban dan nilai tes untuk{" "}
                   <strong className="text-teks">
                     {konfirmasiHapusLog.nama}
                   </strong>{" "}
-                  akan dihapus permanen. Pastikan kamu sudah mengunduh CSV rekap
-                  sebagai arsip penelitian.
+                  akan dihapus permanen. Pastikan data sudah dicadangkan sebelum melanjutkan.
                 </p>
               </div>
             </div>

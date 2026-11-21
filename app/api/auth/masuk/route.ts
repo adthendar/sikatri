@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import bcrypt from "bcryptjs";
 import { z } from "zod";
+import { persetujuanBerlaku } from "@/lib/persetujuan";
 import { prisma } from "@/lib/prisma";
 import {
   clearPesertaSessionCookie,
@@ -77,12 +78,7 @@ export async function POST(request: Request) {
       }
 
       const instruktur = await prisma.instruktur.findFirst({
-        where: {
-          email: {
-            equals: authData.user.email,
-            mode: "insensitive",
-          },
-        },
+        where: { authUserId: authData.user.id },
         select: {
           id: true,
           nama: true,
@@ -128,6 +124,7 @@ export async function POST(request: Request) {
         kodeAksesHash: true,
         namaPanggilan: true,
         persetujuanAt: true,
+        persetujuanVersi: true,
         gagalLogin: true,
         terkunciSampai: true,
       },
@@ -231,12 +228,13 @@ export async function POST(request: Request) {
     const persetujuanIso = peserta.persetujuanAt
       ? peserta.persetujuanAt.toISOString()
       : null;
-    const redirectTo = peserta.persetujuanAt ? "/beranda" : "/persetujuan";
+    const perluPersetujuan = !persetujuanBerlaku(peserta);
+    const redirectTo = perluPersetujuan ? "/persetujuan" : "/beranda";
 
     const response = NextResponse.json({
       ok: true,
       role: "PESERTA" as const,
-      butuhPersetujuan: !peserta.persetujuanAt,
+      butuhPersetujuan: perluPersetujuan,
       redirectTo,
       peserta: {
         id: peserta.id,
@@ -250,6 +248,7 @@ export async function POST(request: Request) {
       kodePeserta: peserta.kodePeserta,
       angkatanId: peserta.angkatanId,
       persetujuanAt: persetujuanIso,
+      persetujuanVersi: peserta.persetujuanVersi,
     });
 
     return response;

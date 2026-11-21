@@ -246,7 +246,7 @@ export function buatHasilAutoScanSintetis(): HasilAutoScanKulit {
       ukuranFaktor: 0.048,
       tipe: "gelap",
       sumber: "auto",
-      label: "Bekas Luka / Sikatri Dahi Atas",
+      label: "Flek / Area Gelap Dahi Atas",
       kepercayaan: 0.94,
     },
     {
@@ -526,7 +526,7 @@ export function pindaiKelainanKulitWajah(opsi: {
           skor,
           ukuranFaktor: Math.min(0.058, Math.max(0.038, 0.036 + skor * 0.0011)),
           label: diDahi
-            ? "Bekas Luka / Sikatri Dahi"
+            ? "Flek / Area Gelap Dahi"
             : "Flek / Bekas Jerawat Gelap",
         });
       }

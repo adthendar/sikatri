@@ -1,17 +1,25 @@
+import { persetujuanBerlaku } from "@/lib/persetujuan";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
+import { permintaanSesuaiPeserta } from "@/lib/cakupan-peserta";
 import { getPesertaSession } from "@/lib/session";
 
 const profilPatchSchema = z.object({
   namaPanggilan: z.string().trim().max(50, "Nama panggilan maksimal 50 karakter").nullable().optional(),
 });
 
-export async function GET() {
+export async function GET(request: Request) {
   try {
     const session = await getPesertaSession();
     if (!session) {
       return NextResponse.json({ error: "Tidak terautentikasi." }, { status: 401 });
+    }
+    if (!permintaanSesuaiPeserta(request, session.pesertaId)) {
+      return NextResponse.json({ error: "Akun peserta telah berganti." }, { status: 409 });
+    }
+    if (!persetujuanBerlaku(session)) {
+      return NextResponse.json({ error: "Persetujuan peserta diperlukan." }, { status: 403 });
     }
 
     const [peserta, totalMateri, totalLangkah, progresMateri, progresLangkah, statusTes, jumlahSesiAR] =
@@ -92,6 +100,12 @@ export async function PATCH(request: Request) {
     const session = await getPesertaSession();
     if (!session) {
       return NextResponse.json({ error: "Tidak terautentikasi." }, { status: 401 });
+    }
+    if (!permintaanSesuaiPeserta(request, session.pesertaId)) {
+      return NextResponse.json({ error: "Akun peserta telah berganti." }, { status: 409 });
+    }
+    if (!persetujuanBerlaku(session)) {
+      return NextResponse.json({ error: "Persetujuan peserta diperlukan." }, { status: 403 });
     }
 
     const body = await request.json().catch(() => null);

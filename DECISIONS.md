@@ -1,8 +1,6 @@
-# Keputusan Teknis (DECISIONS.md)
+# Arsip keputusan teknis Sikatri AR Lab
 
-Dokumen ini mencatat seluruh keputusan teknis yang diambil selama pengembangan **Sikatri AR Lab** sebagai pelengkap `docs/FSD_Sikatri_AR_Lab.md`, `docs/STACK.md`, dan `docs/database/DATABASE.md`.
-
----
+Catatan ini menggambarkan implementasi awal. FSD aktif menetapkan seluruh latihan, kamera, dan evaluasi di Sikatri. Ikuti panduan rilis aktif untuk skema, seed, akun dan kelas penelitian. [FSD aktif](docs/FSD_Sikatri_AR_Lab.md) · [Panduan rilis](DOCKER_DEPLOY.md) · [Skema aktif](prisma/schema.prisma)
 
 ## 1. Versi Framework dan ORM (M1 & M2)
 
@@ -44,32 +42,9 @@ Dokumen ini mencatat seluruh keputusan teknis yang diambil selama pengembangan *
 
 ---
 
-## 3. Data Seed Awal dan Akun Pengujian (M2)
+## 3. Data dari seed awal
 
-Seeding di `prisma/seed.ts` bersifat **idempoten** (aman dijalankan ulang dengan `npx prisma db seed`).
-
-### 3.1 Akun Instruktur (Supabase Auth + tabel `instruktur`)
-- **Nama:** Kharisma Hermawati, S.Pd.
-- **Email:** `instruktur@sikatri.id`
-- **Kata sandi awal:** `Sikatri2026!` (disarankan diganti sebelum penggunaan kelas nyata)
-
-### 3.2 Angkatan dan Akun Peserta (tabel `angkatan` & `peserta`)
-- **Angkatan:** `Rias Wajah Angkatan 1 Tahun 2027` (`Tata Kecantikan`, `UPT BLK Jember`)
-- **16 Peserta:** `JBR-TK-01` sampai `JBR-TK-16` dengan kode akses 6 karakter deterministik untuk pengujian awal:
-  - `JBR-TK-01` -> `TK01AA`
-  - `JBR-TK-02` -> `TK02AA`
-  - ...
-  - `JBR-TK-16` -> `TK16AA`
-  *(Semua kode akses disimpan sebagai hash bcrypt cost 10 di kolom `kode_akses_hash`. Instruktur dapat mereset atau membuat angkatan baru dengan kode acak lewat dashboard.)*
-- **Akun Demo Validator Ahli:** `DEMO-01` dengan kode akses `DEMO01`.
-
-### 3.3 Konten Placeholder Awal
-- **Materi:** 3 baris placeholder (`[JUDUL MATERI 1]` .. `[JUDUL MATERI 3]`) dengan URL placeholder Genially.
-- **Jenis Sikatri:** 4 jenis (`sayat-pendek`, `sayat-panjang`, `jahitan`, `luka-bakar`).
-- **Langkah Praktik:** 4 langkah placeholder (`[JUDUL LANGKAH 1]` .. `[JUDUL LANGKAH 4]`), langkah 2 sampai 4 terhubung ke `jenis_sikatri` untuk tombol "Lihat di AR" (FR-62).
-- **Tautan Tes:** 4 jenis (`PRETEST`, `POSTTEST`, `ANGKET_LITERASI_DIGITAL`, `ANGKET_EFIKASI_DIRI`) dengan URL placeholder Google Form.
-
----
+Seed awal pernah membuat akun instruktur, peserta contoh dan materi placeholder. Jika database berasal dari versi itu, cocokkan angkatan dengan daftar kelas milik instruktur. Panduan rilis menjelaskan cara meninjau hasil seed lama dan membuat angkatan penelitian baru. [Peninjauan angkatan lama](DOCKER_DEPLOY.md#meninjau-angkatan-dari-seed-lama)
 
 ## 4. Autentikasi, Sesi, dan Proteksi Rute (M3)
 

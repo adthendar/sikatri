@@ -88,9 +88,8 @@ export default function TentangPage() {
           <p className="text-sm leading-relaxed text-teks-redup">
             Seluruh pemrosesan kamera dan deteksi wajah dilakukan langsung di
             perangkat peserta. Tidak ada video, titik landmark wajah, maupun
-            foto hasil AR yang dikirim atau disimpan ke server. Catatan aktivitas
-            belajar hanya menggunakan kode peserta anonim tanpa analitik pihak
-            ketiga.
+            foto hasil AR yang dikirim atau disimpan ke server. Rapor internal dapat menampilkan nama kepada instruktur yang ditugaskan.
+            Ekspor penelitian memakai kode peserta.
           </p>
         </Card>
       </main>

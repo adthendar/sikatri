@@ -8,11 +8,13 @@ import type { MateriStudioVisual } from "./materiVisuals";
 interface BeforeAfterStudioCardProps {
   visual: MateriStudioVisual;
   compact?: boolean;
+  zona?: { x: number; y: number };
 }
 
 export function BeforeAfterStudioCard({
   visual,
   compact = false,
+  zona,
 }: BeforeAfterStudioCardProps) {
   return (
     <figure className="overflow-hidden rounded-xl border border-garis bg-permukaan">
@@ -32,6 +34,12 @@ export function BeforeAfterStudioCard({
           aria-hidden="true"
           className="pointer-events-none absolute inset-y-0 left-1/2 w-px -translate-x-1/2 bg-white/60"
         />
+
+        {zona && [zona.x, zona.x + 50].map((posisi) => (
+          <span key={posisi} aria-hidden="true"
+            className="pointer-events-none absolute aspect-square w-[9%] -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-white ring-2 ring-teks"
+            style={{ left: posisi + "%", top: zona.y + "%" }} />
+        ))}
 
         {/* Label sudut SEBELUM & SESUDAH */}
         <span className="pointer-events-none absolute left-3 top-3 rounded-md bg-[#2B2024]/85 px-2.5 py-1 text-[11px] font-bold uppercase tracking-wider text-white">
@@ -54,18 +62,28 @@ export function BeforeAfterStudioCard({
           {visual.caption}
         </p>
 
-        <a
+        {!zona && <a
           href={visual.referenceUrl}
           target="_blank"
           rel="noopener noreferrer"
           title={visual.referenceLabel}
-          className="inline-flex shrink-0 items-center gap-1.5 text-xs font-semibold text-teks-redup hover:text-utama transition-colors"
+          className="inline-flex min-h-11 shrink-0 items-center gap-1.5 rounded-md text-xs font-semibold text-teks-redup hover:text-utama transition-colors"
         >
           <BookMarked className="h-3.5 w-3.5 text-aksen" aria-hidden="true" />
-          <span>Referensi: {visual.referenceSource}</span>
+          <span>Bacaan tambahan: {visual.referenceSource}</span>
           <ExternalLink className="h-3 w-3" aria-hidden="true" />
-        </a>
+        </a>}
       </figcaption>
+    </figure>
+  );
+}
+
+export function ContohGambarMateri({ url, alt }: { url: string; alt: string }) {
+  return (
+    <figure className="overflow-hidden rounded-lg border border-garis">
+      {/* eslint-disable-next-line @next/next/no-img-element */}
+      <img src={url} alt={alt} className="aspect-video max-h-[420px] w-full bg-latar object-contain" loading="lazy" />
+      <figcaption className="p-3 text-sm text-teks">{alt}</figcaption>
     </figure>
   );
 }
