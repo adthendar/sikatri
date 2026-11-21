@@ -12,7 +12,8 @@ Sikatri membantu peserta belajar menyamarkan jerawat, bekas jerawat, flek, lingk
 1. Buka tautan Sikatri yang dibagikan instruktur. Di halaman **Masuk**, isi **Kode Peserta atau Email Instruktur** dengan kode peserta. Isi **Kode Akses atau Kata Sandi** dengan kode akses dari instruktur.
 2. Ketuk **Masuk**. Pada halaman **Persetujuan**, baca penjelasannya. Jika setuju, centang kotaknya lalu ketuk **Saya Setuju dan Lanjutkan**.
 3. Di **Beranda**, ikuti tindakan pada bagian **Langkah berikutnya**. Kamu juga bisa berpindah lewat menu **Materi**, **AR**, **Praktik**, dan **Tes**.
-4. Jika diminta mengisi pretest atau angket sebelum belajar, buka **Tes**, pilih instrumen yang diminta, lalu ketuk **Kerjakan Sekarang**.
+4. Untuk mengisi nama, klik **Ubah nama panggilan** di Beranda, isi nama, lalu klik **Simpan nama**. Instruktur bisa melihatnya di menu **Peserta**.
+5. Jika diminta mengisi pretest atau angket sebelum belajar, buka **Tes**, pilih instrumen yang diminta, lalu ketuk **Kerjakan Sekarang**.
 
 ### Pelajari materi dan latihan Korektor
 
@@ -79,6 +80,10 @@ Pemilik kelas dapat membuka **Pengajar tambahan** pada kelas yang dipilih. Masuk
 2. Ubah bagian modul, contoh visual, soal, atau pilihan jawaban sesuai kebutuhan. Klik **Pratinjau peserta** untuk memeriksa tampilan.
 3. Pilih **Kembali menyunting** jika pratinjau masih terbuka. Klik **Simpan draf**, lalu **Terbitkan versi** saat siap. Versi soal yang sudah disalin untuk angkatan lama tetap dipakai oleh angkatan tersebut.
 
-### Hapus log kelas jika diperlukan
+### Reset hasil belajar
 
-Buka **Peserta**, pilih angkatan, lalu klik **Hapus Log Angkatan Ini**. Cocokkan nama kelas pada dialog. Klik **Ya, Hapus Log** untuk menghapus aktivitas AR, progres belajar, hasil praktik, serta jawaban dan nilai tes kelas itu. Akun masuk dan bukti persetujuan tetap tersedia. Foto di perangkat dihapus melalui **Galeri**.
+Buka **Peserta** dan pilih angkatan. Klik **Reset Angkatan** untuk satu kelas atau **Reset Siswa** pada baris peserta untuk satu akun. Cocokkan nama pada dialog, lalu klik konfirmasi reset. Aplikasi menampilkan jumlah catatan yang dihapus atau memberi tahu jika hasil belajar sudah kosong.
+
+Reset menghapus aktivitas AR, progres belajar, hasil praktik, serta jawaban dan nilai tes pada target yang dipilih. Akun, kode akses, nama, dan bukti persetujuan tetap tersedia. Siswa perlu menyelesaikan pengiriman aktivitas yang masih mengantre dan menutup halaman belajar sebelum reset. Foto di perangkat dihapus melalui **Galeri**.
+
+Klik **Muat Ulang Daftar** untuk melihat nama yang baru disimpan siswa.

@@ -46,6 +46,7 @@ interface BerandaClientProps {
   daftarSikatri?: SikatriPreview[];
   kodeUnit?: string;
   judulUnit?: string;
+  namaPanggilanAwal?: string | null;
 }
 
 interface KontenResponse {
@@ -71,14 +72,16 @@ export function BerandaClient({
   totalLangkah,
   kodeUnit: initialKodeUnit = "S.96KEC01.032.2",
   judulUnit: initialJudulUnit = "Rias Wajah Sikatri (Korektif Kelainan Kulit Wajah)",
+  namaPanggilanAwal,
 }: BerandaClientProps) {
   const pesertaId = usePesertaId();
   const { showToast } = useToast();
   const { bisaDipasang, terpasang, pasangAplikasi } = usePwaInstall();
 
-  const [namaPanggilan, setNamaPanggilan] = useState("");
+  const [namaPanggilan, setNamaPanggilan] = useState(namaPanggilanAwal ?? "");
   const [editNama, setEditNama] = useState(false);
   const [draftNama, setDraftNama] = useState("");
+  const [menyimpanNama, setMenyimpanNama] = useState(false);
   const [kodeUnit, setKodeUnit] = useState(initialKodeUnit);
   const [judulUnit, setJudulUnit] = useState(initialJudulUnit);
   const [progres, setProgres] = useState<ProgresLokal>({
@@ -95,7 +98,10 @@ export function BerandaClient({
   const [nilaiPraktik, setNilaiPraktik] = useState<number | null>(null);
 
   useEffect(() => {
-    setNamaPanggilan(bacaNamaPanggilan(pesertaId));
+    setNamaPanggilan(namaPanggilanAwal ?? bacaNamaPanggilan(pesertaId));
+  }, [pesertaId, namaPanggilanAwal]);
+
+  useEffect(() => {
     setProgres(bacaProgresLokal(pesertaId));
 
     fetch("/api/konten", { headers: kepalaPermintaanPeserta(pesertaId) })
@@ -188,13 +194,29 @@ export function BerandaClient({
     href: "/tes", tindakan: "Lihat hasil belajar", keterangan: "Buka nilai tes dan lihat angket yang masih perlu diisi.",
   };
 
-  const handleSimpanNama = (e: React.FormEvent) => {
+  const handleSimpanNama = async (e: React.FormEvent) => {
     e.preventDefault();
-    const bersih = draftNama.trim();
-    simpanNamaPanggilan(pesertaId, bersih);
-    setNamaPanggilan(bersih);
-    setEditNama(false);
-    showToast("Nama sapaan tersimpan di HP ini", "success");
+    if (menyimpanNama) return;
+    setMenyimpanNama(true);
+    try {
+      const res = await fetch("/api/auth/profil", {
+        method: "PATCH",
+        headers: kepalaPermintaanPeserta(pesertaId, { "Content-Type": "application/json" }),
+        body: JSON.stringify({ namaPanggilan: draftNama.trim() || null }),
+      }).catch(() => null);
+      const data = await res?.json().catch(() => null);
+      if (!res?.ok || !data?.peserta) {
+        showToast(data?.error || "Nama belum tersimpan. Periksa koneksi lalu coba lagi.", "error");
+        return;
+      }
+      const nama = data.peserta.namaPanggilan ?? "";
+      simpanNamaPanggilan(pesertaId, nama);
+      setNamaPanggilan(nama);
+      setEditNama(false);
+      showToast("Nama peserta tersimpan", "success");
+    } finally {
+      setMenyimpanNama(false);
+    }
   };
 
   const handlePasangPwa = async () => {
@@ -226,7 +248,8 @@ export function BerandaClient({
               {editNama ? (
                 <form
                   onSubmit={handleSimpanNama}
-                  className="flex items-center gap-2 max-w-sm"
+                  className="flex flex-wrap items-center gap-2 max-w-sm"
+                  aria-describedby="keterangan-simpan-nama"
                 >
                   <input
                     type="text"
@@ -235,12 +258,14 @@ export function BerandaClient({
                     onChange={(e) => setDraftNama(e.target.value)}
                     placeholder="Nama panggilan (opsional)"
                     maxLength={40}
+                    disabled={menyimpanNama}
                     autoFocus
                     className="min-h-[44px] min-w-0 flex-1 rounded-lg border border-white/70 bg-white/15 px-3 text-base text-white placeholder:text-white/90 focus:bg-white/20 focus-visible:outline-white"
                   />
                   <button
                     type="submit"
                     aria-label="Simpan nama"
+                    disabled={menyimpanNama}
                     className="flex h-11 w-11 items-center justify-center rounded-lg bg-white/20 hover:bg-white/30 cursor-pointer"
                   >
                     <Check className="h-4 w-4" />
@@ -249,10 +274,12 @@ export function BerandaClient({
                     type="button"
                     onClick={() => setEditNama(false)}
                     aria-label="Batal"
+                    disabled={menyimpanNama}
                     className="flex h-11 w-11 items-center justify-center rounded-lg bg-white/10 hover:bg-white/20 cursor-pointer"
                   >
                     <X className="h-4 w-4" />
                   </button>
+                  <p id="keterangan-simpan-nama" className="basis-full text-xs text-white/85">Nama ini terlihat oleh instruktur kelas.</p>
                 </form>
               ) : (
                 <div className="flex flex-wrap items-center justify-between gap-2 text-sm">

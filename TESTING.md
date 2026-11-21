@@ -180,6 +180,12 @@ Kontainer aplikasi dari image yang sama dibuka lewat Caddy HTTPS lokal. Klien me
 
 Uji tambahan menjalankan `pg_restore --single-transaction` pada dua database terpisah. Pemulihan normal menghasilkan sidik yang sama. Pada database dengan tabel versi konten yang sengaja dibuat lebih dahulu, benturan membatalkan seluruh perubahan pemulihan dan mempertahankan satu baris awal. URL rilis, Supabase penelitian dan pilot perangkat tetap menunggu uji penerimaan.
 
+## Verifikasi nama peserta dan reset hasil belajar
+
+Siswa menyimpan nama dari Beranda. Instruktur menekan **Muat Ulang Daftar** dan melihat nama tersebut pada baris peserta. Saat siswa masuk dari browser lain, Beranda memuat nama yang sama dari profil server.
+
+Build standalone dan 24 skenario Playwright lulus. Uji **Reset Siswa** pada dua siswa sekelas memastikan pembatalan mempertahankan hasil, pengajar di luar kelas ditolak, dan konfirmasi hanya menghapus hasil tes siswa yang dipilih. Nama, kode masuk, dan persetujuan siswa tetap berlaku. Uji **Reset Angkatan** memeriksa penghapusan log satu kelas, sedangkan uji **Reset Kode** memastikan kode pengganti tampil dan berlaku untuk login baru.
+
 ## Verifikasi penghapusan log angkatan
 
 Dua kelas fiktif masing-masing mempunyai satu peserta dengan hasil pretest. Pengajar di luar kelas menerima penolakan saat mencoba menghapus log. CSV kelas sasaran tetap sama. Setelah pemilik memilih kelas di **Instruktur / Peserta** dan menekan **Ya, Hapus Log**, respons mencatat penghapusan satu sesi dan event AR, satu progres materi, satu langkah praktik, satu hasil tes, dan satu nilai rubrik. Pemeriksaan PostgreSQL memastikan riwayat koreksi juga terhapus.

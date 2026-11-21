@@ -258,8 +258,8 @@ test("kelas dari pembuatan akun sampai rapor, rubrik dan CSV penelitian", async 
 
   await pengajar.goto("/instruktur/peserta");
   const sebelumBatal = await (await pengajar.request.get("/instruktur/ekspor?angkatanId=" + angkatan.id)).text();
-  await pengajar.getByRole("button", { name: "Hapus Log Angkatan Ini" }).click();
-  const dialogHapus = pengajar.getByRole("dialog", { name: "Konfirmasi hapus log angkatan" });
+  await pengajar.getByRole("button", { name: "Reset Angkatan" }).click();
+  const dialogHapus = pengajar.getByRole("dialog", { name: "Konfirmasi reset angkatan" });
   await expect(dialogHapus.getByText(nama, { exact: true })).toBeVisible();
   await expect(dialogHapus.getByText(/jawaban dan nilai tes/)).toBeVisible();
   await dialogHapus.getByRole("button", { name: "Batal" }).click();
@@ -354,12 +354,12 @@ test("hapus log angkatan hanya menghapus hasil belajar kelas terpilih", async ({
 
   await pemilik.goto("/instruktur/peserta");
   await pemilik.locator("#filterAngkatan").selectOption(kelas.angkatan.id);
-  await pemilik.getByRole("button", { name: "Hapus Log Angkatan Ini" }).click();
-  const dialog = pemilik.getByRole("dialog", { name: "Konfirmasi hapus log angkatan" });
+  await pemilik.getByRole("button", { name: "Reset Angkatan" }).click();
+  const dialog = pemilik.getByRole("dialog", { name: "Konfirmasi reset angkatan" });
   await expect(dialog.getByText(kelas.angkatan.nama, { exact: true })).toBeVisible();
   const dihapus = pemilik.waitForResponse((res) =>
     new URL(res.url()).pathname === "/api/instruktur/peserta" && res.request().method() === "DELETE");
-  await dialog.getByRole("button", { name: "Ya, Hapus Log" }).click();
+  await dialog.getByRole("button", { name: "Ya, Reset Angkatan" }).click();
   const respons = await dihapus;
   expect(respons.ok()).toBeTruthy();
   expect(await respons.json()).toMatchObject({
@@ -509,6 +509,106 @@ test("peserta susulan masuk ke angkatan yang sama tanpa mengubah hasil lama", as
   for (const akun of [akunLama, akunSusulan, ...akunSerentak]) expect(csv).toContain(akun.kodePeserta);
   expect(csv).not.toContain(akunSusulan.kodeAkses);
   await Promise.all([pemilik.close(), pengajar.close(), pesertaLama.close()]);
+});
+
+test("nama peserta muncul di daftar instruktur setelah disimpan dari Beranda", async ({ page, browser, baseURL }) => {
+  const pengajar = await browser.newPage({ baseURL });
+  await masukInstruktur(pengajar);
+  const { angkatan, pesertaBaru: [akun] } = await buatKelas(pengajar, 1);
+  await pengajar.goto("/instruktur/peserta");
+  await pengajar.getByLabel("Angkatan:").selectOption(angkatan.id);
+  await masukPeserta(page, akun);
+  await page.getByRole("button", { name: "Ubah nama panggilan" }).click();
+  await page.getByRole("textbox", { name: "Nama panggilan" }).fill("Rani Uji");
+  await page.getByRole("button", { name: "Simpan nama" }).click();
+  await expect(page.getByText("Halo, Rani Uji", { exact: true })).toBeVisible();
+
+  await pengajar.getByRole("button", { name: "Muat Ulang Daftar" }).click();
+  const baris = pengajar.getByRole("row").filter({ hasText: akun.kodePeserta });
+  await expect(baris.getByText("Rani Uji", { exact: true })).toBeVisible();
+  const perangkatLain = await browser.newPage({ baseURL });
+  await masukPeserta(perangkatLain, akun);
+  await expect(perangkatLain.getByText("Halo, Rani Uji", { exact: true })).toBeVisible();
+  await Promise.all([pengajar.close(), perangkatLain.close()]);
+});
+
+test("reset siswa hanya menghapus progres akun terpilih tanpa mengganti kode", async ({ page, browser, baseURL }) => {
+  const pengajar = await browser.newPage({ baseURL });
+  const pengajarLuar = await browser.newPage({ baseURL });
+  const teman = await browser.newPage({ baseURL });
+  await masukInstruktur(pengajar);
+  await masukInstruktur(pengajarLuar, 1);
+  const { angkatan, pesertaBaru: [akun, akunTeman] } = await buatKelas(pengajar, 2);
+  const id = await idPeserta(pengajar, angkatan.id, akun.kodePeserta);
+  const idTeman = await idPeserta(pengajar, angkatan.id, akunTeman.kodePeserta);
+  const headers = { [HEADER_PESERTA]: id };
+  await masukPeserta(page, akun);
+  await masukPeserta(teman, akunTeman);
+  expect((await page.request.patch("/api/auth/profil", { headers, data: { namaPanggilan: "Siswa Uji" } })).ok()).toBeTruthy();
+  for (const [tab, pesertaId] of [[page, id], [teman, idTeman]] as const) {
+    const { tautanTes } = await konten(tab, pesertaId);
+    const instrumenId = tautanTes.find(({ jenis }) => jenis === "PRETEST")?.id;
+    const hasil = await tab.request.post("/api/progres/tes", {
+      headers: { [HEADER_PESERTA]: pesertaId },
+      data: { jenis: "PRETEST", selesai: true, instrumenId, jawaban: { warna: 0, zona: 0 } },
+    });
+    expect(hasil.ok()).toBeTruthy();
+  }
+  const luar = await pengajarLuar.request.delete("/api/instruktur/peserta", {
+    data: { action: "hapus_log_peserta", pesertaId: id },
+  });
+  expect(luar.status()).toBe(404);
+
+  await pengajar.goto("/instruktur/peserta");
+  await pengajar.getByLabel("Angkatan:").selectOption(angkatan.id);
+  const baris = pengajar.getByRole("row").filter({ hasText: akun.kodePeserta });
+  await baris.getByRole("button", { name: "Reset Siswa" }).click();
+  const dialog = pengajar.getByRole("dialog", { name: "Konfirmasi reset siswa" });
+  await expect(dialog.getByText("Siswa Uji", { exact: true })).toBeVisible();
+  await dialog.getByRole("button", { name: "Batal" }).click();
+  expect((await konten(page, id)).progres.tes).toHaveLength(1);
+
+  await baris.getByRole("button", { name: "Reset Siswa" }).click();
+  const hasilReset = pengajar.waitForResponse((res) =>
+    new URL(res.url()).pathname === "/api/instruktur/peserta" && res.request().method() === "DELETE");
+  await dialog.getByRole("button", { name: "Ya, Reset Siswa" }).click();
+  const respons = await hasilReset;
+  expect(respons.ok()).toBeTruthy();
+  expect(await respons.json()).toMatchObject({ peserta: "Siswa Uji", deleted: { statusTes: 1 } });
+  await expect(pengajar.getByText("Reset selesai untuk Siswa Uji. 1 catatan belajar dihapus.")).toBeVisible();
+  expect((await konten(page, id)).progres.tes).toEqual([]);
+  expect((await konten(teman, idTeman)).progres.tes[0]?.nilai).toBe(100);
+
+  const masukUlang = await browser.newPage({ baseURL });
+  await masukPeserta(masukUlang, akun, false);
+  await expect(masukUlang).toHaveURL(/\/beranda$/);
+  await expect(masukUlang.getByText("Halo, Siswa Uji", { exact: true })).toBeVisible();
+  await Promise.all([pengajar.close(), pengajarLuar.close(), teman.close(), masukUlang.close()]);
+});
+
+test("reset kode instruktur menampilkan kode pengganti yang berlaku untuk login", async ({ page, browser, baseURL }) => {
+  const pengajar = await browser.newPage({ baseURL });
+  await masukInstruktur(pengajar);
+  const { angkatan, pesertaBaru: [akun] } = await buatKelas(pengajar, 1);
+  await pengajar.goto("/instruktur/peserta");
+  await pengajar.getByLabel("Angkatan:").selectOption(angkatan.id);
+  const baris = pengajar.getByRole("row").filter({ hasText: akun.kodePeserta });
+  const direset = pengajar.waitForResponse((res) =>
+    new URL(res.url()).pathname === "/api/instruktur/peserta" && res.request().method() === "POST");
+  await baris.getByRole("button", { name: "Reset Kode" }).click();
+  const response = await direset;
+  expect(response.status()).toBe(200);
+  const { kodeAkses } = await response.json();
+  expect(kodeAkses).toHaveLength(6);
+  expect(kodeAkses).not.toBe(akun.kodeAkses);
+  const dialog = pengajar.getByRole("dialog", { name: "Kode akses baru peserta" });
+  await expect(dialog.getByText(kodeAkses, { exact: true })).toBeVisible();
+
+  const lama = await page.request.post("/api/auth/masuk", { data: akun });
+  expect(lama.status()).toBe(401);
+  await masukPeserta(page, { ...akun, kodeAkses });
+  await expect(page).toHaveURL(/\/beranda$/);
+  await pengajar.close();
 });
 
 test("latihan korektor dan perbandingan hasil terhubung ke tahap AR dan praktik", async ({ page, browser, baseURL }) => {

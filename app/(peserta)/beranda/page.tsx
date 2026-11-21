@@ -37,12 +37,15 @@ const getRingkasanKonten = unstable_cache(
 
 export default async function BerandaPage() {
   await connection();
-  const [ringkasan, angkatan] = await Promise.all([
+  const [ringkasan, peserta] = await Promise.all([
     getRingkasanKonten(),
     getPesertaSession().then((session) =>
-      session && prisma.angkatan.findUnique({
-        where: { id: session.angkatanId },
-        select: { kodeUnit: true, judulUnit: true },
+      session && prisma.peserta.findUnique({
+        where: { id: session.pesertaId },
+        select: {
+          namaPanggilan: true,
+          angkatan: { select: { kodeUnit: true, judulUnit: true } },
+        },
       })
     ),
   ]);
@@ -50,8 +53,9 @@ export default async function BerandaPage() {
   return (
     <BerandaClient
       {...ringkasan}
-      kodeUnit={angkatan?.kodeUnit}
-      judulUnit={angkatan?.judulUnit}
+      kodeUnit={peserta?.angkatan.kodeUnit}
+      judulUnit={peserta?.angkatan.judulUnit}
+      namaPanggilanAwal={peserta?.namaPanggilan}
     />
   );
 }

@@ -58,10 +58,16 @@ const postUnionSchema = z.discriminatedUnion("action", [
   aturPengajarSchema,
 ]);
 
-const hapusLogSchema = z.object({
-  action: z.literal("hapus_log_angkatan").optional(),
-  angkatanId: z.string().uuid("ID angkatan tidak valid"),
-});
+const hapusLogSchema = z.union([
+  z.object({
+    action: z.literal("hapus_log_angkatan").optional(),
+    angkatanId: z.string().uuid(),
+  }),
+  z.object({
+    action: z.literal("hapus_log_peserta"),
+    pesertaId: z.string().uuid(),
+  }),
+]);
 
 const ALFABET_KODE = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 
@@ -521,39 +527,53 @@ export async function DELETE(request: Request) {
 
     if (!parsed.success) {
       return NextResponse.json(
-        { error: "ID angkatan tidak valid." },
+        { error: "ID angkatan atau siswa tidak valid." },
         { status: 400 }
       );
     }
 
     const akses = angkatanInstruktur(session.instruktur.id);
+    const target = parsed.data;
     const hasil = await prisma.$transaction(async (tx) => {
-      const angkatan = await tx.angkatan.findFirst({
-        where: { id: parsed.data.angkatanId, ...akses },
-        select: { id: true, nama: true },
-      });
-      if (!angkatan) return null;
+      let pengguna: Prisma.PesertaWhereInput;
+      let label: { angkatan: string } | { peserta: string };
+      if ("pesertaId" in target) {
+        const siswa = await tx.peserta.findFirst({
+          where: { id: target.pesertaId, angkatan: akses },
+          select: { id: true, namaPanggilan: true, kodePeserta: true },
+        });
+        if (!siswa) return null;
+        pengguna = { id: siswa.id };
+        label = { peserta: siswa.namaPanggilan || siswa.kodePeserta };
+      } else {
+        const angkatan = await tx.angkatan.findFirst({
+          where: { id: target.angkatanId, ...akses },
+          select: { id: true, nama: true },
+        });
+        if (!angkatan) return null;
+        pengguna = { angkatanId: angkatan.id };
+        label = { angkatan: angkatan.nama };
+      }
 
-      const peserta = { angkatanId: angkatan.id };
       const eventAR = await tx.eventAR.deleteMany({
-        where: { sesi: { peserta } },
+        where: { sesi: { peserta: pengguna } },
       });
       const sesiAR = await tx.sesiAR.deleteMany({
-        where: { peserta },
+        where: { peserta: pengguna },
       });
       const progresMateri = await tx.progresMateri.deleteMany({
-        where: { peserta },
+        where: { peserta: pengguna },
       });
       const progresLangkah = await tx.progresLangkah.deleteMany({
-        where: { peserta },
+        where: { peserta: pengguna },
       });
-      const penilaianPraktik = await tx.penilaianPraktik.deleteMany({ where: { peserta } });
+      const penilaianPraktik = await tx.penilaianPraktik.deleteMany({ where: { peserta: pengguna } });
       const statusTes = await tx.statusTes.deleteMany({
-        where: { peserta },
+        where: { peserta: pengguna },
       });
 
       return {
-        angkatan: angkatan.nama,
+        ...label,
         deleted: {
           eventAR: eventAR.count,
           sesiAR: sesiAR.count,
@@ -566,13 +586,13 @@ export async function DELETE(request: Request) {
     }, { isolationLevel: "RepeatableRead" });
 
     if (!hasil) {
-      return NextResponse.json({ error: "Angkatan tidak ditemukan." }, { status: 404 });
+      return NextResponse.json({ error: "Angkatan atau siswa tidak ditemukan." }, { status: 404 });
     }
     return NextResponse.json({ ok: true, ...hasil });
   } catch (error) {
     console.error("Error DELETE /api/instruktur/peserta:", error);
     return NextResponse.json(
-      { error: "Gagal menghapus log angkatan." },
+      { error: "Gagal mereset hasil belajar." },
       { status: 500 }
     );
   }

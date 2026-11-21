@@ -104,9 +104,9 @@ export function PesertaClient({
   const [hasilReset, setHasilReset] = useState<KartuAksesBaru | null>(null);
 
   // Hapus log angkatan (FR-96)
-  const [konfirmasiHapusLog, setKonfirmasiHapusLog] =
-    useState<AngkatanItem | null>(null);
-  const [hapusLogLoading, setHapusLogLoading] = useState(false);
+  const [targetReset, setTargetReset] = useState<{ jenis: "angkatan" | "siswa"; id: string; nama: string } | null>(null);
+  const [sedangReset, setSedangReset] = useState(false);
+  const [memuatDaftar, setMemuatDaftar] = useState(false);
   const [emailPengajar, setEmailPengajar] = useState("");
   const [simpanPengajar, setSimpanPengajar] = useState(false);
 
@@ -118,8 +118,8 @@ export function PesertaClient({
   const angkatanAktif = angkatanList.find((a) => a.id === filterAngkatan) ?? null;
 
   const muatUlangData = async () => {
-    const res = await fetch("/api/instruktur/peserta");
-    if (!res.ok) return;
+    const res = await fetch("/api/instruktur/peserta", { cache: "no-store" });
+    if (!res.ok) return false;
     const data = (await res.json()) as {
       angkatanList: Array<{
         id: string;
@@ -170,6 +170,7 @@ export function PesertaClient({
       }))
     );
     router.refresh();
+    return true;
   };
 
   const handleBuatAngkatan = async (e: React.FormEvent) => {
@@ -321,36 +322,47 @@ export function PesertaClient({
     }
   };
 
-  const handleHapusLog = async () => {
-    if (!konfirmasiHapusLog) return;
-    setHapusLogLoading(true);
+  const handleMuatUlangDaftar = async () => {
+    setMemuatDaftar(true);
+    try {
+      if (!await muatUlangData()) showToast("Daftar belum dapat dimuat. Coba masuk ulang.", "error");
+    } catch {
+      showToast("Gagal memuat daftar peserta. Periksa koneksi.", "error");
+    } finally {
+      setMemuatDaftar(false);
+    }
+  };
+
+  const handleResetHasilBelajar = async () => {
+    if (!targetReset || sedangReset) return;
+    setSedangReset(true);
     try {
       const res = await fetch("/api/instruktur/peserta", {
         method: "DELETE",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          action: "hapus_log_angkatan",
-          angkatanId: konfirmasiHapusLog.id,
-        }),
+        body: JSON.stringify(targetReset.jenis === "angkatan"
+          ? { action: "hapus_log_angkatan", angkatanId: targetReset.id }
+          : { action: "hapus_log_peserta", pesertaId: targetReset.id }),
       });
       const data = (await res.json().catch(() => ({}))) as {
-        ok?: boolean;
         error?: string;
+        deleted?: Record<string, number>;
       };
       if (!res.ok) {
-        showToast(data.error || "Gagal menghapus log angkatan", "error");
+        showToast(data.error || "Gagal mereset hasil belajar", "error");
         return;
       }
-      showToast(
-        `Log pemakaian ${konfirmasiHapusLog.nama} berhasil dihapus`,
-        "success"
-      );
-      setKonfirmasiHapusLog(null);
+      const jumlah = Object.values(data.deleted ?? {}).reduce((total, nilai) => total + nilai, 0);
+      const pesan = jumlah > 0
+        ? "Reset selesai untuk " + targetReset.nama + ". " + jumlah + " catatan belajar dihapus."
+        : "Hasil belajar " + targetReset.nama + " sudah kosong.";
+      setTargetReset(null);
+      showToast(pesan, "success");
       await muatUlangData();
     } catch {
       showToast("Gagal terhubung ke server", "error");
     } finally {
-      setHapusLogLoading(false);
+      setSedangReset(false);
     }
   };
 
@@ -582,6 +594,9 @@ export function PesertaClient({
           </select>
         </div>
 
+        <Button variant="ghost" size="sm" loading={memuatDaftar} onClick={handleMuatUlangDaftar}>
+          Muat Ulang Daftar
+        </Button>
         {angkatanAktif && (
           <div className="flex flex-wrap gap-2">
             <Button
@@ -602,10 +617,10 @@ export function PesertaClient({
               variant="ghost"
               size="sm"
               leftIcon={<Trash2 className="h-4 w-4 text-bahaya" />}
-              onClick={() => setKonfirmasiHapusLog(angkatanAktif)}
+              onClick={() => setTargetReset({ jenis: "angkatan", id: angkatanAktif.id, nama: angkatanAktif.nama })}
               className="text-bahaya hover:bg-bahaya/10"
             >
-              Hapus Log Angkatan Ini
+              Reset Angkatan
             </Button>
           </div>
         )}
@@ -756,17 +771,27 @@ export function PesertaClient({
                           </span>
                         )}
                       </td>
-                      <td className="px-5 py-3 text-right">
-                        <Button
-                          type="button"
-                          variant="soft"
-                          size="sm"
-                          loading={resetLoadingId === p.id}
-                          leftIcon={<RotateCcw className="h-4 w-4" />}
-                          onClick={() => handleResetKode(p)}
-                        >
-                          Reset Kode
-                        </Button>
+                      <td className="px-5 py-3">
+                        <div className="flex flex-wrap justify-end gap-2">
+                          <Button
+                            variant="ghost"
+                            size="sm"
+                            className="text-bahaya hover:bg-bahaya/10"
+                            onClick={() => setTargetReset({ jenis: "siswa", id: p.id, nama: p.namaPanggilan || p.kodePeserta })}
+                            leftIcon={<RotateCcw className="h-4 w-4" />}
+                          >
+                            Reset Siswa
+                          </Button>
+                          <Button
+                            variant="soft"
+                            size="sm"
+                            loading={resetLoadingId === p.id}
+                            leftIcon={<KeyRound className="h-4 w-4" />}
+                            onClick={() => handleResetKode(p)}
+                          >
+                            Reset Kode
+                          </Button>
+                        </div>
                       </td>
                     </tr>
                   );
@@ -825,49 +850,35 @@ export function PesertaClient({
         )}
       </NativeDialog>
 
-      {/* Native <dialog closedby="any"> Konfirmasi Hapus Log Angkatan (FR-96) */}
       <NativeDialog
-        open={Boolean(konfirmasiHapusLog)}
-        onClose={() => setKonfirmasiHapusLog(null)}
-        ariaLabel="Konfirmasi hapus log angkatan"
+        open={Boolean(targetReset)}
+        onClose={() => setTargetReset(null)}
+        ariaLabel={targetReset?.jenis === "siswa" ? "Konfirmasi reset siswa" : "Konfirmasi reset angkatan"}
         className="w-full max-w-md print:hidden"
       >
-        {konfirmasiHapusLog && (
+        {targetReset && (
           <Card padding="lg" className="w-full space-y-4 shadow-2xl">
             <div className="flex items-start gap-3">
-              <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-bahaya/10 text-bahaya">
+              <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-bahaya/10 text-bahaya">
                 <AlertTriangle className="h-6 w-6" aria-hidden="true" />
               </div>
               <div>
                 <h2 className="font-judul text-lg font-bold text-teks">
-                  Hapus seluruh data log angkatan?
+                  {targetReset.jenis === "siswa" ? "Reset hasil belajar siswa?" : "Reset hasil belajar angkatan?"}
                 </h2>
                 <p className="mt-1 text-sm text-teks-redup">
                   Log AR, progres belajar, hasil praktik, serta jawaban dan nilai tes untuk{" "}
-                  <strong className="text-teks">
-                    {konfirmasiHapusLog.nama}
-                  </strong>{" "}
-                  akan dihapus permanen. Pastikan data sudah dicadangkan sebelum melanjutkan.
+                  <strong className="text-teks">{targetReset.nama}</strong> akan dihapus permanen.
+                  Akun, nama, kode akses, dan persetujuan tetap tersedia.
                 </p>
               </div>
             </div>
             <div className="flex justify-end gap-2">
-              <Button
-                type="button"
-                variant="ghost"
-                size="sm"
-                onClick={() => setKonfirmasiHapusLog(null)}
-              >
+              <Button variant="ghost" size="sm" disabled={sedangReset} onClick={() => setTargetReset(null)}>
                 Batal
               </Button>
-              <Button
-                type="button"
-                variant="danger"
-                size="sm"
-                loading={hapusLogLoading}
-                onClick={handleHapusLog}
-              >
-                Ya, Hapus Log
+              <Button variant="danger" size="sm" loading={sedangReset} onClick={handleResetHasilBelajar}>
+                {targetReset.jenis === "siswa" ? "Ya, Reset Siswa" : "Ya, Reset Angkatan"}
               </Button>
             </div>
           </Card>
