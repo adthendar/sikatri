@@ -2,6 +2,7 @@
 
 Sikatri adalah aplikasi web untuk belajar rias wajah korektif di UPT BLK Jember.
 
+- [Panduan penggunaan](PANDUAN-PENGGUNAAN-SIKATRI.md) memuat langkah untuk peserta dan instruktur.
 - [FSD aktif](FSD_Sikatri_AR_Lab.md) memuat alur delapan tahap dan kriteria penerimaan.
 - [Backlog](BACKLOG-SIKATRI.md) memuat 18 tiket, keputusan produk, dan progres.
 - [Panduan proyek](../README.md) memuat pemasangan, konfigurasi kelas dan konten.
