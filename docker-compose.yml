@@ -1,0 +1,55 @@
+# Sikatri AR Lab — Production Docker Compose
+#
+# PENTING (HTTPS WAJIB DI PRODUKSI):
+# Browser modern (Chrome/Safari Android & Desktop) memblokir akses kamera
+# `navigator.mediaDevices.getUserMedia()` serta instalasi PWA (Service Worker)
+# pada domain HTTP biasa selain `localhost` / `127.0.0.1`.
+# Untuk deployment ke server publik / jaringan lokal BLK, pasang reverse proxy
+# HTTPS (Caddy atau Nginx + Certbot SSL) di depan container ini (port 3000).
+# Lihat contoh konfigurasi di bawah atau file DOCKER_DEPLOY.md.
+
+services:
+  sikatri-ar-lab:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      args:
+        NEXT_PUBLIC_SUPABASE_URL: ${NEXT_PUBLIC_SUPABASE_URL}
+        NEXT_PUBLIC_SUPABASE_ANON_KEY: ${NEXT_PUBLIC_SUPABASE_ANON_KEY}
+        NEXT_PUBLIC_APP_REVISION: ${NEXT_PUBLIC_APP_REVISION:-sikatri-v1}
+    container_name: sikatri-ar-lab
+    restart: unless-stopped
+    ports:
+      - "3000:3000"
+    env_file:
+      - .env
+    environment:
+      NODE_ENV: production
+      HOSTNAME: "0.0.0.0"
+      PORT: "3000"
+      NEXT_PUBLIC_SUPABASE_URL: ${NEXT_PUBLIC_SUPABASE_URL}
+      NEXT_PUBLIC_SUPABASE_ANON_KEY: ${NEXT_PUBLIC_SUPABASE_ANON_KEY}
+
+  # ------------------------------------------------------------
+  # Opsional: Reverse Proxy HTTPS Otomatis dengan Caddy
+  # Aktifkan blok ini di server produksi ber-domain agar SSL
+  # Let's Encrypt aktif otomatis dan kamera AR + PWA berjalan penuh:
+  #
+  # caddy:
+  #   image: caddy:2-alpine
+  #   restart: unless-stopped
+  #   ports:
+  #     - "80:80"
+  #     - "443:443"
+  #   volumes:
+  #     - ./Caddyfile:/etc/caddy/Caddyfile:ro
+  #     - caddy_data:/data
+  #     - caddy_config:/config
+  #   depends_on:
+  #     - sikatri-ar-lab
+  #
+  # Isi Caddyfile:
+  #   sikatri.domainanda.id {
+  #     reverse_proxy sikatri-ar-lab:3000
+  #   }
+  # ------------------------------------------------------------

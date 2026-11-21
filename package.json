@@ -1,0 +1,49 @@
+{
+  "name": "sikatri-ar-lab",
+  "version": "1.0.0",
+  "private": true,
+  "scripts": {
+    "dev": "next dev",
+    "build": "next build",
+    "start": "next start",
+    "lint": "next lint",
+    "typecheck": "tsc --noEmit",
+    "db:push": "prisma db push",
+    "db:migrate": "prisma migrate dev",
+    "db:seed": "prisma db seed",
+    "db:generate": "prisma generate"
+  },
+  "prisma": {
+    "seed": "tsx prisma/seed.ts"
+  },
+  "dependencies": {
+    "@mediapipe/tasks-vision": "latest",
+    "@prisma/client": "6.19.3",
+    "@serwist/next": "latest",
+    "@supabase/ssr": "latest",
+    "@supabase/supabase-js": "latest",
+    "bcryptjs": "latest",
+    "idb-keyval": "latest",
+    "jose": "latest",
+    "lucide-react": "latest",
+    "next": "15.5.29",
+    "react": "19.2.9",
+    "react-dom": "19.2.9",
+    "zod": "latest"
+  },
+  "devDependencies": {
+    "@playwright/test": "latest",
+    "@tailwindcss/postcss": "^4",
+    "@types/bcryptjs": "latest",
+    "@types/node": "^22",
+    "@types/react": "^19",
+    "@types/react-dom": "^19",
+    "eslint": "^9",
+    "eslint-config-next": "15.5.29",
+    "prisma": "6.19.3",
+    "serwist": "latest",
+    "tailwindcss": "^4",
+    "tsx": "latest",
+    "typescript": "^5"
+  }
+}

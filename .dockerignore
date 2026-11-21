@@ -1,0 +1,24 @@
+# Dependencies & build output
+node_modules
+.next
+out
+tsconfig.tsbuildinfo
+
+# Version control & editor
+.git
+.gitignore
+.agents
+
+# Environment secrets (passed at runtime via env_file / build args)
+.env
+.env.local
+.env.*.local
+
+# Test artifacts, docs mockups & logs
+test-results
+playwright-report
+blob-report
+docs/mockup
+tmp
+*.log
+npm-debug.log*

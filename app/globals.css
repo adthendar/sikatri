@@ -1,0 +1,218 @@
+@import "tailwindcss";
+
+/* Design tokens sesuai FSD Bagian 8.1 + modern-web-guidance */
+:root {
+  color-scheme: light;
+  accent-color: #B4536A;
+  --warna-utama: #B4536A;
+  --warna-utama-muda: #F6E3E7;
+  --warna-utama-gelap: #963E53;
+  --warna-aksen: #C89B6D;
+  --warna-latar: #FFF9F7;
+  --warna-permukaan: #FFFFFF;
+  --warna-teks: #2B2024;
+  --warna-teks-redup: #6E5E63;
+  --warna-sukses: #3F8F6B;
+  --warna-sukses-muda: #E4F3EC;
+  --warna-peringatan: #C9822B;
+  --warna-peringatan-muda: #FDF2E4;
+  --warna-bahaya: #B93A48;
+  --warna-garis: #E4D6DA;
+  --radius: 12px;
+}
+
+/* Override tema gelap khusus workspace AR Studio (Effect House style) */
+.ar-studio-dark {
+  color-scheme: dark;
+  color: #F8FAFC;
+  accent-color: #F43F5E;
+}
+
+@theme inline {
+  --color-utama: var(--warna-utama);
+  --color-utama-muda: var(--warna-utama-muda);
+  --color-utama-gelap: var(--warna-utama-gelap);
+  --color-aksen: var(--warna-aksen);
+  --color-latar: var(--warna-latar);
+  --color-permukaan: var(--warna-permukaan);
+  --color-teks: var(--warna-teks);
+  --color-teks-redup: var(--warna-teks-redup);
+  --color-sukses: var(--warna-sukses);
+  --color-sukses-muda: var(--warna-sukses-muda);
+  --color-peringatan: var(--warna-peringatan);
+  --color-peringatan-muda: var(--warna-peringatan-muda);
+  --color-bahaya: var(--warna-bahaya);
+  --color-garis: var(--warna-garis);
+
+  --font-judul: var(--font-playfair), "Playfair Display", Georgia, serif;
+  --font-isi: var(--font-jakarta), "Plus Jakarta Sans", system-ui, -apple-system, sans-serif;
+
+  --radius-kartu: var(--radius);
+  --shadow-kartu: 0 4px 20px -4px rgba(43, 32, 36, 0.07), 0 1px 4px 0 rgba(43, 32, 36, 0.04);
+}
+
+@layer base {
+  html {
+    background-color: var(--warna-latar);
+    color: var(--warna-teks);
+    font-family: var(--font-jakarta), "Plus Jakarta Sans", system-ui, -apple-system, sans-serif;
+    font-size: 16px;
+    scrollbar-gutter: stable;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  body {
+    background-color: var(--warna-latar);
+    color: var(--warna-teks);
+    min-height: 100dvh;
+    overflow-x: hidden;
+    overscroll-behavior-y: contain;
+  }
+
+  h1, h2, h3 {
+    font-family: var(--font-playfair), "Playfair Display", Georgia, serif;
+  }
+
+  a[href],
+  button:not(:disabled),
+  summary,
+  select:not(:disabled),
+  label[for],
+  input[type="checkbox"]:not(:disabled),
+  input[type="radio"]:not(:disabled) {
+    cursor: pointer;
+  }
+
+  button:disabled,
+  select:disabled,
+  input:disabled {
+    cursor: not-allowed;
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--warna-utama);
+    outline-offset: 2px;
+  }
+
+  /* Native <dialog> sesuai modern-web-guidance (dialog & light-dismiss) */
+  dialog:modal {
+    overscroll-behavior: contain;
+    margin: auto;
+    max-width: calc(100vw - 2rem);
+    max-height: calc(100dvh - 2rem);
+  }
+
+  dialog::backdrop {
+    background: rgba(24, 15, 19, 0.56);
+    backdrop-filter: blur(6px);
+    -webkit-backdrop-filter: blur(6px);
+    overflow: hidden;
+    overscroll-behavior: contain;
+  }
+}
+
+/* Progressive enhancement fallback bila browser belum mendukung accent-color */
+@supports not (accent-color: #B4536A) {
+  input[type="checkbox"]:checked,
+  input[type="radio"]:checked {
+    background-color: var(--warna-utama);
+    border-color: var(--warna-utama);
+  }
+}
+
+/* Transisi masuk yang menghormati prefers-reduced-motion */
+@media (prefers-reduced-motion: no-preference) {
+  @keyframes fadeUpIn {
+    from {
+      opacity: 0;
+      transform: translateY(10px);
+    }
+    to {
+      opacity: 1;
+      transform: translateY(0);
+    }
+  }
+
+  @keyframes dialogScaleIn {
+    from {
+      opacity: 0;
+      transform: scale(0.96) translateY(6px);
+    }
+    to {
+      opacity: 1;
+      transform: scale(1) translateY(0);
+    }
+  }
+
+  .animate-fade-up {
+    animation: fadeUpIn 0.36s cubic-bezier(0.22, 1, 0.36, 1) both;
+  }
+
+  dialog[open] {
+    animation: dialogScaleIn 0.22s cubic-bezier(0.22, 1, 0.36, 1) both;
+  }
+}
+
+/* Gaya slider kustom untuk AR Studio agar mudah disentuh di HP */
+input[type="range"].sikatri-slider {
+  -webkit-appearance: none;
+  appearance: none;
+  height: 6px;
+  border-radius: 9999px;
+  background: #E5D9DC;
+  outline: none;
+}
+
+input[type="range"].sikatri-slider::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 22px;
+  height: 22px;
+  border-radius: 9999px;
+  background: var(--warna-utama);
+  border: 2px solid #FFFFFF;
+  box-shadow: 0 2px 6px rgba(43, 32, 36, 0.2);
+  cursor: pointer;
+}
+
+input[type="range"].sikatri-slider::-moz-range-thumb {
+  width: 22px;
+  height: 22px;
+  border-radius: 9999px;
+  background: var(--warna-utama);
+  border: 2px solid #FFFFFF;
+  box-shadow: 0 2px 6px rgba(43, 32, 36, 0.2);
+  cursor: pointer;
+}
+
+/* Radio choice card tanpa layout shift menggunakan :has(> input:checked) */
+.choice-card {
+  border: 1.5px solid var(--warna-garis);
+  background-color: var(--warna-permukaan);
+  transition: border-color 150ms ease, background-color 150ms ease, box-shadow 150ms ease;
+}
+
+.choice-card:hover {
+  border-color: rgba(180, 83, 106, 0.45);
+}
+
+.choice-card:has(> input:checked),
+.choice-card:has(input:checked) {
+  border-color: var(--warna-utama);
+  background-color: rgba(246, 227, 231, 0.55);
+  box-shadow: 0 0 0 1px var(--warna-utama);
+}
+
+/* Tabel responsif dengan container query dan sticky header */
+.responsive-table-region {
+  container-type: inline-size;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+}
+
+.responsive-table-region thead th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background-color: #FCF6F7;
+}

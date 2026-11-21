@@ -1,0 +1,210 @@
+// Skema database Sikatri AR Lab
+// Database: PostgreSQL (Supabase). Diakses HANYA dari server Next.js lewat Prisma.
+// Browser peserta tidak pernah terhubung langsung ke database.
+// Tidak ada kolom untuk foto atau video wajah. Foto hasil AR tetap di HP peserta.
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider  = "postgresql"
+  url       = env("DATABASE_URL")   // koneksi pooled (port 6543)
+  directUrl = env("DIRECT_URL")     // koneksi langsung untuk migrasi (port 5432)
+}
+
+// ---------- ENUM ----------
+
+enum JenisTes {
+  PRETEST
+  POSTTEST
+  ANGKET_LITERASI_DIGITAL
+  ANGKET_EFIKASI_DIRI
+}
+
+enum Jangkar {
+  DAHI
+  PELIPIS_KIRI
+  PELIPIS_KANAN
+  PIPI_KIRI
+  PIPI_KANAN
+  HIDUNG
+  DAGU
+}
+
+enum TipeEventAR {
+  MULAI
+  GANTI_SIKATRI
+  GANTI_JANGKAR
+  ATUR_SLIDER
+  AMBIL_FOTO
+  WAJAH_HILANG
+  SELESAI
+}
+
+// ---------- PENGGUNA ----------
+
+model Instruktur {
+  id         String     @id @default(uuid()) @db.Uuid
+  authUserId String     @unique @map("auth_user_id") @db.Uuid // id dari Supabase Auth
+  nama       String
+  email      String     @unique
+  createdAt  DateTime   @default(now()) @map("created_at")
+  angkatan   Angkatan[]
+
+  @@map("instruktur")
+}
+
+model Angkatan {
+  id             String     @id @default(uuid()) @db.Uuid
+  nama           String     // contoh: "Rias Wajah Angkatan 1 Tahun 2027"
+  kejuruan       String     @default("Tata Kecantikan")
+  lokasi         String     @default("UPT BLK Jember")
+  tanggalMulai   DateTime?  @map("tanggal_mulai") @db.Date
+  tanggalSelesai DateTime?  @map("tanggal_selesai") @db.Date
+  instrukturId   String     @map("instruktur_id") @db.Uuid
+  instruktur     Instruktur @relation(fields: [instrukturId], references: [id])
+  peserta        Peserta[]
+  createdAt      DateTime   @default(now()) @map("created_at")
+
+  @@map("angkatan")
+}
+
+model Peserta {
+  id             String    @id @default(uuid()) @db.Uuid
+  angkatanId     String    @map("angkatan_id") @db.Uuid
+  angkatan       Angkatan  @relation(fields: [angkatanId], references: [id])
+  kodePeserta    String    @unique @map("kode_peserta")   // contoh: JBR-TK-01 (anonim, dipakai di data tesis)
+  kodeAksesHash  String    @map("kode_akses_hash")        // hash bcrypt dari kode akses 6 karakter
+  namaPanggilan  String?   @map("nama_panggilan")         // opsional, hanya untuk sapaan
+  persetujuanAt  DateTime? @map("persetujuan_at")         // waktu peserta menyetujui informed consent
+  lastLoginAt    DateTime? @map("last_login_at")
+  createdAt      DateTime  @default(now()) @map("created_at")
+
+  progresMateri  ProgresMateri[]
+  progresLangkah ProgresLangkah[]
+  statusTes      StatusTes[]
+  sesiAR         SesiAR[]
+
+  @@index([angkatanId])
+  @@map("peserta")
+}
+
+// ---------- KONTEN (dikelola instruktur) ----------
+
+model Materi {
+  id         String          @id @default(uuid()) @db.Uuid
+  urutan     Int
+  judul      String
+  geniallyUrl String         @map("genially_url")
+  aktif      Boolean         @default(true)
+  progres    ProgresMateri[]
+
+  @@map("materi")
+}
+
+model JenisSikatri {
+  id             String          @id @default(uuid()) @db.Uuid
+  slug           String          @unique // contoh: sayat-pendek
+  nama           String
+  gambarUrl      String          @map("gambar_url") // PNG transparan di Supabase Storage (publik, bukan foto peserta)
+  jangkarDefault Jangkar         @default(PIPI_KIRI) @map("jangkar_default")
+  skalaDefault   Float           @default(0.25) @map("skala_default")
+  urutan         Int             @default(0)
+  aktif          Boolean         @default(true)
+  langkah        LangkahPraktik[]
+  eventAR        EventAR[]
+
+  @@map("jenis_sikatri")
+}
+
+model LangkahPraktik {
+  id        String           @id @default(uuid()) @db.Uuid
+  urutan    Int
+  judul     String
+  isi       String
+  gambarUrl String?          @map("gambar_url")
+  sikatriId String?          @map("sikatri_id") @db.Uuid // untuk tombol "Lihat di AR"
+  sikatri   JenisSikatri?    @relation(fields: [sikatriId], references: [id])
+  progres   ProgresLangkah[]
+
+  @@map("langkah_praktik")
+}
+
+model TautanTes {
+  id    String   @id @default(uuid()) @db.Uuid
+  jenis JenisTes @unique
+  url   String
+  aktif Boolean  @default(true)
+
+  @@map("tautan_tes")
+}
+
+// ---------- PROGRES DAN LOG PEMAKAIAN ----------
+
+model ProgresMateri {
+  pesertaId        String   @map("peserta_id") @db.Uuid
+  materiId         String   @map("materi_id") @db.Uuid
+  peserta          Peserta  @relation(fields: [pesertaId], references: [id], onDelete: Cascade)
+  materi           Materi   @relation(fields: [materiId], references: [id], onDelete: Cascade)
+  pertamaDibukaAt  DateTime @default(now()) @map("pertama_dibuka_at")
+  terakhirDibukaAt DateTime @default(now()) @map("terakhir_dibuka_at")
+  jumlahBuka       Int      @default(1) @map("jumlah_buka")
+
+  @@id([pesertaId, materiId])
+  @@map("progres_materi")
+}
+
+model ProgresLangkah {
+  pesertaId String         @map("peserta_id") @db.Uuid
+  langkahId String         @map("langkah_id") @db.Uuid
+  peserta   Peserta        @relation(fields: [pesertaId], references: [id], onDelete: Cascade)
+  langkah   LangkahPraktik @relation(fields: [langkahId], references: [id], onDelete: Cascade)
+  selesaiAt DateTime       @default(now()) @map("selesai_at")
+
+  @@id([pesertaId, langkahId])
+  @@map("progres_langkah")
+}
+
+// Status ini hanya menandai bahwa peserta MEMBUKA tautan tes.
+// Nilai tes tetap diambil dari Google Form, bukan dari tabel ini.
+model StatusTes {
+  pesertaId String   @map("peserta_id") @db.Uuid
+  jenis     JenisTes
+  peserta   Peserta  @relation(fields: [pesertaId], references: [id], onDelete: Cascade)
+  dibukaAt  DateTime @default(now()) @map("dibuka_at")
+
+  @@id([pesertaId, jenis])
+  @@map("status_tes")
+}
+
+model SesiAR {
+  id          String    @id @default(uuid()) @db.Uuid
+  pesertaId   String    @map("peserta_id") @db.Uuid
+  peserta     Peserta   @relation(fields: [pesertaId], references: [id], onDelete: Cascade)
+  mulaiAt     DateTime  @default(now()) @map("mulai_at")
+  selesaiAt   DateTime? @map("selesai_at")
+  durasiDetik Int       @default(0) @map("durasi_detik")
+  rataFps     Float?    @map("rata_fps")
+  jumlahFoto  Int       @default(0) @map("jumlah_foto")
+  perangkat   String?   // ringkasan user agent, misal "Android 13 / Chrome 130"
+  event       EventAR[]
+
+  @@index([pesertaId])
+  @@map("sesi_ar")
+}
+
+model EventAR {
+  id        BigInt        @id @default(autoincrement())
+  sesiId    String        @map("sesi_id") @db.Uuid
+  sesi      SesiAR        @relation(fields: [sesiId], references: [id], onDelete: Cascade)
+  waktu     DateTime      @default(now())
+  tipe      TipeEventAR
+  sikatriId String?       @map("sikatri_id") @db.Uuid
+  sikatri   JenisSikatri? @relation(fields: [sikatriId], references: [id])
+  jangkar   Jangkar?
+  data      Json?         // contoh: {"ukuran":28,"rotasi":-10,"opasitas":90}
+
+  @@index([sesiId])
+  @@map("event_ar")
+}
