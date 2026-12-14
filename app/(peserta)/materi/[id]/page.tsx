@@ -1,3 +1,4 @@
+import { wajibAksesBelajar } from "@/lib/pengukuran-awal";
 import React from "react";
 import { notFound } from "next/navigation";
 import { prisma } from "@/lib/prisma";
@@ -9,6 +10,7 @@ export default async function MateriDetailPage({
 }: {
   params: Promise<{ id: string }>;
 }) {
+  await wajibAksesBelajar();
   const { id } = await params;
 
   const materi = await prisma.materi

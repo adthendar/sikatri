@@ -8,9 +8,9 @@ export async function GET() {
   try {
     await prisma.$queryRaw`
       SELECT peserta.persetujuan_versi, rekap.nilai_praktik
-      FROM public.peserta
-      CROSS JOIN public.persetujuan_peserta
-      CROSS JOIN public.rekap_peserta AS rekap
+      FROM peserta
+      CROSS JOIN persetujuan_peserta
+      CROSS JOIN rekap_peserta AS rekap
       LIMIT 0
     `;
     siap = true;

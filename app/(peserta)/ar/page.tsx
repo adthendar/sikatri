@@ -1,3 +1,4 @@
+import { wajibAksesBelajar } from "@/lib/pengukuran-awal";
 import React from "react";
 import { unstable_cache } from "next/cache";
 import { connection } from "next/server";
@@ -27,6 +28,7 @@ const getDaftarSikatri = unstable_cache(
 );
 
 export default async function ArPage() {
+  await wajibAksesBelajar();
   await connection();
   const daftarSikatri = await getDaftarSikatri();
   return <ArPageClient initialSikatri={daftarSikatri} />;

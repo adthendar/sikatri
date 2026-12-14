@@ -1,5 +1,8 @@
 "use client";
 
+import { KunciBelajar, MenuTerkunci, tautanTerkunci } from "@/components/ui/CakupanPeserta";
+import { useContext } from "react";
+
 import React from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
@@ -20,6 +23,7 @@ const navItems = [
 ] as const;
 
 export function BottomNav() {
+  const kunci = useContext(KunciBelajar);
   const pathname = usePathname();
 
   return (
@@ -29,6 +33,9 @@ export function BottomNav() {
     >
       <div className="mx-auto grid h-16 max-w-md grid-cols-5 items-center px-2">
         {navItems.map((item) => {
+          if (kunci && tautanTerkunci(item.href)) {
+            return <MenuTerkunci key={item.href} label={item.label} alasan={kunci} />;
+          }
           const isActive =
             pathname === item.href ||
             (item.href !== "/beranda" && pathname.startsWith(`${item.href}/`));

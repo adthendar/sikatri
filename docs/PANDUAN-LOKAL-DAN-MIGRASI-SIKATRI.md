@@ -1,51 +1,29 @@
-# Panduan menjalankan Sikatri dan memperbarui Supabase
+# Menjalankan Sikatri di Docker Kiri
 
-## Buka Sikatri di laptop
+Salin `.env.example` ke file konfigurasi privat. Untuk instalasi laptop ini, PowerShell memakai file yang sudah disiapkan di luar repositori. Gunakan empat rahasia berbeda, minimal 32 karakter acak untuk sesi dan 12 sampai 72 byte untuk kata sandi instruktur. Docker Compose mengisi URL koneksi dari variabel MySQL.
 
-1. Buka terminal di folder proyek `sikatri`.
-2. Siapkan `.env.local` dari `.env.example` dan isi konfigurasi Supabase. Jika `.env.local` sudah ada, pakai file itu.
-3. Pada pemasangan pertama, jalankan `npm ci`. Lalu jalankan `npm run dev`.
-4. Buka [halaman Masuk](http://localhost:3000/masuk) di browser laptop. Biarkan terminal tetap berjalan saat memakai aplikasi.
-
-Jika memakai Docker di laptop atau VPS, siapkan `.env` dari `.env.example`, lalu jalankan perintah berikut dari folder proyek.
-
-```bash
-docker compose --env-file .env up -d --build --wait
+```powershell
+$konfigurasi = Join-Path $env:LOCALAPPDATA 'Sikatri-Kiri/mysql.env'
+docker --context kiri compose --env-file $konfigurasi up -d --build --wait
+docker --context kiri compose --env-file $konfigurasi ps -a
+Invoke-RestMethod http://localhost:3000/api/kesehatan
 ```
 
-Database kosong perlu diinisialisasi sebelum dipakai membuat kelas. Untuk pengaturan database baru, VPS dan HTTPS, ikuti [panduan Docker](../DOCKER_DEPLOY.md). Kamera di Android dan iPhone memerlukan HTTPS yang dipercaya browser.
+Layanan init menjalankan migrasi Prisma dan seed sebelum web dimulai. Status keluar 0 menandakan init selesai. Akun awal memakai instruktur@sikatri.id dan SEED_INSTRUKTUR_PASSWORD. Seed berulang mempertahankan kata sandi akun aktif. Foto latihan tetap di perangkat. Volume database dan uploads menyimpan data MySQL dan aset instruktur secara terpisah.
 
-## Jika muncul pesan Gagal menyimpan persetujuan
+## Migrasi data dan instrumen
 
-1. Lihat terminal server. Jika log menyebut `P2022` dan `peserta.persetujuan_versi` belum ada, aplikasi memakai database dengan skema lama.
-2. Cocokkan proyek Supabase yang dipakai aplikasi dengan tujuan koneksi operator. Jika server lokal memakai `.env.local`, nilai di file itu dapat mengesampingkan `.env`.
-3. Jika database masih memakai skema versi awal `05967c6`, gunakan langkah migrasi di bawah. Bila skema sudah diperbarui sebagian, periksa skema di salinan database sebelum menjalankan perubahan.
+Migrasi awal membuat skema pada MySQL 8.4 kosong. Untuk berpindah dari PostgreSQL, pertahankan cadangan sumber dan uji salinan lebih dahulu. Migrasi Prisma ini khusus MySQL. Pindahkan data dengan mempertahankan ID, relasi, waktu UTC, hash akses, riwayat persetujuan dan salinan instrumen yang terhubung dengan jawaban. Akun instruktur lama memerlukan kata sandi lokal. Cocokkan jumlah rekaman dan rekap per kelas sebelum mengalihkan port. Instalasi demo laptop hanya memiliki satu peserta tanpa hasil atau progres. Kelas demo memakai instrumen baru.
 
-## Cadangkan dan migrasikan skema lama
+Untuk memperbarui kode unit data lama, jalankan pada salinan MySQL dan cocokkan jumlah baris sebelum menerapkannya pada basis data tujuan.
 
-Jalankan dari folder proyek dengan `psql`, `pg_dump` dan `pg_restore` yang kompatibel dengan versi PostgreSQL tujuan. Siapkan variabel `SIKATRI_BACKUP_SOURCE_URL` menggunakan koneksi langsung milik operator. Periksa bahwa targetnya sama dengan database yang dipakai aplikasi. Simpan kredensial dan cadangan di tempat dengan akses terbatas.
-
-```bash
-umask 077
-backup_dir="$(mktemp -d)"
-pg_dump --format=custom --schema=public --no-owner \
-  --file="$backup_dir/sikatri-before-upgrade.dump" "$SIKATRI_BACKUP_SOURCE_URL" &&
-  pg_restore --list "$backup_dir/sikatri-before-upgrade.dump"
+```sql
+UPDATE angkatan SET kode_unit = 'S.96KEC01.081.2' WHERE kode_unit = CONCAT('S.96KEC01.', '032', '.2');
 ```
 
-Pastikan cadangan berisi tabel beserta data `angkatan`, `peserta` dan `status_tes`. Jika ini pertama kali memigrasikan target tersebut, coba dahulu pada [salinan database](../DOCKER_DEPLOY.md#cadangan-dan-pemulihan-postgresql) dan cocokkan jumlah akun serta hasil tes. Setelah cadangan siap, terapkan kedua skrip berikut dalam satu transaksi.
+## Mengganti instrumen yang sudah terbit
 
-```bash
-psql -X --single-transaction -v ON_ERROR_STOP=1 \
-  --dbname="$SIKATRI_BACKUP_SOURCE_URL" \
-  --file=prisma/upgrade-05967c6.sql \
-  --file=prisma/supabase_rls_and_view.sql
-```
-
-Skrip menambahkan struktur untuk persetujuan, tes, dan fitur lain. PostgreSQL membatalkan semua perubahan dalam transaksi tersebut bila satu perintah gagal. Pindahkan cadangan ke tempat penyimpanan dengan akses terbatas di luar folder Git.
-
-## Cek hasilnya
-
-1. Cocokkan jumlah akun dan hasil tes sebelum dan sesudah migrasi. Pastikan tabel `persetujuan_peserta` dan kolom `peserta.persetujuan_versi` tersedia.
-2. Di browser, muat ulang halaman **Persetujuan**. Centang persetujuan, lalu klik **Saya Setuju dan Lanjutkan**. Jika berhasil, aplikasi membuka **Beranda**.
-3. Jika masih gagal, periksa log terbaru di terminal server dan cocokkan kembali target Supabase yang dipakai aplikasi.
+1. Cadangkan database dan cek daftar kelas yang sudah memiliki entri status_tes. Pastikan salinan instrumen lama tetap tersedia untuk setiap kelas yang pernah dipakai.
+2. Di Kelola Konten, buka masing-masing tes dan angket. Masukkan isi dari prisma/instrumen.ts persis sesuai Lampiran A dan SIK-20. Periksa 20 soal per form, urutan opsi, kunci dan enam butir per angket. Simpan draf, pratinjau, kemudian terbitkan setelah validasi ahli.
+3. Buat angkatan uji coba baru setelah keempat instrumen aktif. Angkatan yang sudah ada mempertahankan versi lama. Untuk kelas kosong yang memerlukan instrumen baru, buat angkatan pengganti sebelum membagikan kode akses.
+4. Cocokkan jawaban uji pada kelas baru dengan hasil 0, 75, dan 100 untuk 0, 15, dan 20 jawaban benar. Periksa bahwa hasil lama dan ID instrumennya tetap sama. Seed ulang hanya menambah bank yang belum tersedia.

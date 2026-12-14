@@ -1,3 +1,4 @@
+import { alasanTerkunci } from "@/lib/pengukuran-awal";
 import { persetujuanBerlaku } from "@/lib/persetujuan";
 import { NextResponse } from "next/server";
 import { bacaKontenMateri } from "@/lib/konten-materi";
@@ -13,17 +14,18 @@ export async function GET(request: Request) {
       return NextResponse.json({ error: "Akun peserta telah berganti." }, { status: 409 });
     }
 
+    const terbuka = session && persetujuanBerlaku(session) && !(await alasanTerkunci(session.pesertaId));
     const [materi, sikatri, langkah, tautanTes, angkatan] = await Promise.all([
-      prisma.materi.findMany({
+      terbuka ? prisma.materi.findMany({
         where: { aktif: true },
         orderBy: { urutan: "asc" },
         select: { id: true, urutan: true, judul: true, ringkasan: true, estimasiMenit: true, kontenJson: true, aktif: true },
-      }),
-      prisma.jenisSikatri.findMany({
+      }) : [],
+      terbuka ? prisma.jenisSikatri.findMany({
         where: { aktif: true },
         orderBy: { urutan: "asc" },
-      }),
-      prisma.langkahPraktik.findMany({
+      }) : [],
+      terbuka ? prisma.langkahPraktik.findMany({
         orderBy: { urutan: "asc" },
         include: {
           sikatri: {
@@ -35,8 +37,8 @@ export async function GET(request: Request) {
             },
           },
         },
-      }),
-      session && persetujuanBerlaku(session) ? daftarTesUntukPeserta(session.angkatanId) : [],
+      }) : [],
+      session && persetujuanBerlaku(session) ? daftarTesUntukPeserta(session.angkatanId, session.pesertaId) : [],
       session && persetujuanBerlaku(session)
         ? prisma.angkatan.findUnique({
             where: { id: session.angkatanId },

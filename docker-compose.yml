@@ -1,60 +1,53 @@
-# Sikatri AR Lab — Production Docker Compose
-#
-# PENTING (HTTPS WAJIB DI PRODUKSI):
-# Browser modern (Chrome/Safari Android & Desktop) memblokir akses kamera
-# `navigator.mediaDevices.getUserMedia()` serta instalasi PWA (Service Worker)
-# pada domain HTTP biasa selain `localhost` / `127.0.0.1`.
-# Untuk deployment ke server publik / jaringan lokal BLK, pasang reverse proxy
-# HTTPS (Caddy atau Nginx + Certbot SSL) di depan container ini (port 3000).
-# Lihat contoh konfigurasi di bawah atau file DOCKER_DEPLOY.md.
-
+name: sikatri
 services:
-  sikatri-ar-lab:
+  sikatri-mysql:
+    image: mysql:8.4
+    restart: unless-stopped
+    environment:
+      MYSQL_DATABASE: sikatri
+      MYSQL_USER: sikatri
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD:?}
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:?}
+    volumes:
+      - database:/var/lib/mysql
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "127.0.0.1"]
+      interval: 5s
+      timeout: 4s
+      retries: 30
+  init:
     build:
       context: .
-      dockerfile: Dockerfile
+      target: deps
+    environment:
+      DATABASE_URL: ${DATABASE_URL:?}
+      DIRECT_URL: ${DIRECT_URL:?}
+      SEED_INSTRUKTUR_PASSWORD: ${SEED_INSTRUKTUR_PASSWORD:?}
+    depends_on:
+      sikatri-mysql:
+        condition: service_healthy
+    command: ["sh", "-ec", "npx prisma migrate deploy && npx prisma db seed"]
+  web:
+    build:
+      context: .
       args:
-        NEXT_PUBLIC_SUPABASE_URL: ${NEXT_PUBLIC_SUPABASE_URL}
-        NEXT_PUBLIC_SUPABASE_ANON_KEY: ${NEXT_PUBLIC_SUPABASE_ANON_KEY}
-        NEXT_PUBLIC_APP_REVISION: ${NEXT_PUBLIC_APP_REVISION:-sikatri-v1}
-    container_name: sikatri-ar-lab
+        NEXT_PUBLIC_APP_REVISION: ${NEXT_PUBLIC_APP_REVISION:-sikatri-mysql-v2}
     restart: unless-stopped
     ports:
       - "127.0.0.1:${SIKATRI_HOST_PORT:-3000}:3000"
-    env_file:
-      - ${SIKATRI_ENV_FILE:-.env}
     environment:
-      NODE_ENV: production
-      HOSTNAME: "0.0.0.0"
-      PORT: "3000"
-      NEXT_PUBLIC_SUPABASE_URL: ${NEXT_PUBLIC_SUPABASE_URL}
-      NEXT_PUBLIC_SUPABASE_ANON_KEY: ${NEXT_PUBLIC_SUPABASE_ANON_KEY}
-
-  # ------------------------------------------------------------
-  # Opsional: Reverse Proxy HTTPS Otomatis dengan Caddy
-  # Aktifkan blok ini di server produksi ber-domain agar SSL
-  # Let's Encrypt aktif otomatis dan kamera AR + PWA berjalan penuh:
-  #
-  # caddy:
-  #   image: caddy:2-alpine
-  #   restart: unless-stopped
-  #   ports:
-  #     - "80:80"
-  #     - "443:443"
-  #   volumes:
-  #     - ./Caddyfile:/etc/caddy/Caddyfile:ro
-  #     - caddy_data:/data
-  #     - caddy_config:/config
-  #   depends_on:
-  #     - sikatri-ar-lab
-  #
-  # Isi Caddyfile:
-  #   sikatri.domainanda.id {
-  #     reverse_proxy sikatri-ar-lab:3000
-  #   }
-  # ------------------------------------------------------------
-
-# Setelah mengaktifkan layanan Caddy di atas, aktifkan deklarasi volume ini.
-# volumes:
-#   caddy_data:
-#   caddy_config:
+      DATABASE_URL: ${DATABASE_URL:?}
+      DIRECT_URL: ${DIRECT_URL:?}
+      SESSION_SECRET: ${SESSION_SECRET:?}
+      COOKIE_SECURE: ${COOKIE_SECURE:-false}
+      SIKATRI_KONTAK_DATA: ${SIKATRI_KONTAK_DATA:-}
+      SIKATRI_MASA_SIMPAN: ${SIKATRI_MASA_SIMPAN:-}
+      SIKATRI_VERSI_PERSETUJUAN: ${SIKATRI_VERSI_PERSETUJUAN:-}
+    volumes:
+      - uploads:/app/storage
+    depends_on:
+      init:
+        condition: service_completed_successfully
+volumes:
+  database:
+  uploads:

@@ -16,7 +16,8 @@ export interface HasilAutoScanKulit {
   titik: TitikJerawatKustom[];
   jumlahKemerahan: number;
   jumlahGelap: number;
-  baselineKulitHex: string;
+  baselineKulitHex: string | null;
+  alasan?: "VIDEO_BELUM_SIAP" | "LANDMARK_KURANG" | "KANVAS_GAGAL" | "VARIASI_RENDAH" | "PIKSEL_KULIT_KURANG";
   waktuScanMs: number;
 }
 
@@ -232,65 +233,8 @@ function gambarMaskerKulitDenganEkstensiDahi(
   maskCtx.restore();
 }
 
-/**
- * Menghasilkan titik deteksi bawaan terkalibrasi (termasuk bekas luka dahi atas di atas landmark 10/109)
- * saat berjalan pada kamera sintetis/headless atau stream uji tanpa variasi piksel nyata.
- */
-export function buatHasilAutoScanSintetis(): HasilAutoScanKulit {
-  const titik: TitikJerawatKustom[] = [
-    {
-      id: "auto-dahi-atas-scar",
-      indeksLandmark: 109,
-      offsetX: 0.03,
-      offsetY: -0.14, // Di dahi atas, di atas garis tertinggi mesh MediaPipe!
-      ukuranFaktor: 0.048,
-      tipe: "gelap",
-      sumber: "auto",
-      label: "Flek / Area Gelap Dahi Atas",
-      kepercayaan: 0.94,
-    },
-    {
-      id: "auto-pipi-kiri-merah",
-      indeksLandmark: 50,
-      offsetX: -0.015,
-      offsetY: 0.012,
-      ukuranFaktor: 0.044,
-      tipe: "kemerahan",
-      sumber: "auto",
-      label: "Jerawat Kemerahan Pipi Kiri",
-      kepercayaan: 0.91,
-    },
-    {
-      id: "auto-pipi-kanan-merah",
-      indeksLandmark: 280,
-      offsetX: 0.015,
-      offsetY: 0.01,
-      ukuranFaktor: 0.042,
-      tipe: "kemerahan",
-      sumber: "auto",
-      label: "Jerawat Kemerahan Pipi Kanan",
-      kepercayaan: 0.88,
-    },
-    {
-      id: "auto-pipi-kiri-flek",
-      indeksLandmark: 116,
-      offsetX: 0.02,
-      offsetY: 0.01,
-      ukuranFaktor: 0.046,
-      tipe: "gelap",
-      sumber: "auto",
-      label: "Hiperpigmentasi / Flek Tulang Pipi",
-      kepercayaan: 0.85,
-    },
-  ];
-
-  return {
-    titik,
-    jumlahKemerahan: 2,
-    jumlahGelap: 2,
-    baselineKulitHex: "#E4BC9C",
-    waktuScanMs: 4,
-  };
+function kosong(alasan: NonNullable<HasilAutoScanKulit["alasan"]>): HasilAutoScanKulit {
+  return { titik: [], jumlahKemerahan: 0, jumlahGelap: 0, baselineKulitHex: null, waktuScanMs: 0, alasan };
 }
 
 /**
@@ -301,7 +245,6 @@ export function pindaiKelainanKulitWajah(opsi: {
   video: HTMLVideoElement | null;
   landmarks: TitikLandmark[];
   cermin: boolean;
-  modeSintetis?: boolean;
   maksTitik?: number;
 }): HasilAutoScanKulit {
   const t0 = typeof performance !== "undefined" ? performance.now() : 0;
@@ -309,49 +252,40 @@ export function pindaiKelainanKulitWajah(opsi: {
     video,
     landmarks,
     cermin,
-    modeSintetis = false,
     maksTitik = 6,
   } = opsi;
 
   if (
-    modeSintetis ||
     !video ||
     video.readyState < 2 ||
     video.videoWidth === 0 ||
-    video.videoHeight === 0 ||
-    !landmarks ||
-    landmarks.length < 455
-  ) {
-    return buatHasilAutoScanSintetis();
-  }
+    video.videoHeight === 0
+  ) return kosong("VIDEO_BELUM_SIAP");
+  if (!landmarks || landmarks.length < 455) return kosong("LANDMARK_KURANG");
 
-  const pasangan = getCanvasPasangan();
-  if (!pasangan) {
-    return buatHasilAutoScanSintetis();
-  }
-
-  const { scanCtx, maskCtx } = pasangan;
-
-  // 1. Gambar frame video (dicerminkan bila mode cermin aktif agar selaras dengan koordinat layar)
-  scanCtx.save();
-  scanCtx.clearRect(0, 0, LEBAR_SCAN, TINGGI_SCAN);
-  if (cermin) {
-    scanCtx.translate(LEBAR_SCAN, 0);
-    scanCtx.scale(-1, 1);
-  }
+  let imgData: ImageData["data"];
+  let maskData: ImageData["data"];
   try {
-    scanCtx.drawImage(video, 0, 0, LEBAR_SCAN, TINGGI_SCAN);
+    const pasangan = getCanvasPasangan();
+    if (!pasangan) return kosong("KANVAS_GAGAL");
+    const { scanCtx, maskCtx } = pasangan;
+    scanCtx.save();
+    try {
+      scanCtx.clearRect(0, 0, LEBAR_SCAN, TINGGI_SCAN);
+      if (cermin) {
+        scanCtx.translate(LEBAR_SCAN, 0);
+        scanCtx.scale(-1, 1);
+      }
+      scanCtx.drawImage(video, 0, 0, LEBAR_SCAN, TINGGI_SCAN);
+    } finally {
+      scanCtx.restore();
+    }
+    gambarMaskerKulitDenganEkstensiDahi(maskCtx, landmarks, cermin);
+    imgData = scanCtx.getImageData(0, 0, LEBAR_SCAN, TINGGI_SCAN).data;
+    maskData = maskCtx.getImageData(0, 0, LEBAR_SCAN, TINGGI_SCAN).data;
   } catch {
-    scanCtx.restore();
-    return buatHasilAutoScanSintetis();
+    return kosong("KANVAS_GAGAL");
   }
-  scanCtx.restore();
-
-  // 2. Gambar masker kulit wajah + ekstensi dahi atas
-  gambarMaskerKulitDenganEkstensiDahi(maskCtx, landmarks, cermin);
-
-  const imgData = scanCtx.getImageData(0, 0, LEBAR_SCAN, TINGGI_SCAN).data;
-  const maskData = maskCtx.getImageData(0, 0, LEBAR_SCAN, TINGGI_SCAN).data;
 
   // 3. Kumpulkan sampel piksel kulit valid untuk menghitung baseline warna kulit lokal
   const listL: number[] = [];
@@ -384,7 +318,7 @@ export function pindaiKelainanKulitWajah(opsi: {
   }
 
   if (countSkin < 40) {
-    return buatHasilAutoScanSintetis();
+    return kosong("PIKSEL_KULIT_KURANG");
   }
 
   listL.sort((x, y) => x - y);
@@ -395,10 +329,8 @@ export function pindaiKelainanKulitWajah(opsi: {
     (listL[Math.floor(listL.length * 0.75)] ?? medianL + 8) -
     (listL[Math.floor(listL.length * 0.25)] ?? medianL - 8);
 
-  // Jika stream video adalah kamera sintetis Playwright (warna seragam / variansi sangat kecil),
-  // kembalikan hasil scan terkalibrasi agar fitur Auto-Scan tetap teruji
   if (iqrL < 1.2) {
-    return buatHasilAutoScanSintetis();
+    return kosong("VARIASI_RENDAH");
   }
 
   const baselineHex = rgbKeHex(

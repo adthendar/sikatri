@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { createServer } from "node:http";
+
 import { test } from "node:test";
 import { promisify } from "node:util";
 
@@ -14,45 +14,16 @@ function pastikanDatabaseUji() {
   assert.equal(url.pathname, "/sikatri_test");
 }
 
-async function supabaseUji() {
-  const authUserId = randomUUID();
-  const dipanggil: string[] = [];
-  const authUji = createServer((request, response) => {
-    const jalur = new URL(request.url ?? "/", "http://127.0.0.1").pathname;
-    dipanggil.push(jalur);
-    response.setHeader("Content-Type", "application/json");
-    if (jalur === "/auth/v1/admin/users") {
-      response.end(JSON.stringify({ users: [{ id: authUserId, email: instrukturEmail }] }));
-    } else if (jalur === "/storage/v1/bucket") {
-      response.end(JSON.stringify([{ id: "sikatri", name: "sikatri" }]));
-    } else {
-      response.statusCode = 404;
-      response.end("{}");
-    }
+function seed(...opsi: string[]) {
+  return exec(process.execPath, ["--import", "tsx", "prisma/seed.ts", ...opsi], {
+    env: { ...process.env, SIKATRI_ALLOW_DEMO_SEED: "true", SEED_INSTRUKTUR_PASSWORD: randomUUID() },
   });
-  await new Promise<void>((resolve) => authUji.listen(0, "127.0.0.1", resolve));
-
-  const alamat = authUji.address();
-  assert.ok(alamat && typeof alamat !== "string");
-  return {
-    authUserId,
-    dipanggil,
-    tutup: () => new Promise<void>((resolve) => authUji.close(() => resolve())),
-    seed: (...opsi: string[]) => exec(process.execPath, ["--import", "tsx", "prisma/seed.ts", ...opsi], {
-      env: {
-        ...process.env,
-        SIKATRI_ALLOW_DEMO_SEED: "true",
-        NEXT_PUBLIC_SUPABASE_URL: `http://127.0.0.1:${alamat.port}`,
-        SUPABASE_SERVICE_ROLE_KEY: "fixture-admin-seed",
-      },
-    }),
-  };
 }
 
 test("seed konten menjaga kelas dan konten terbit, seed demo menolak database berisi angkatan", async () => {
   pastikanDatabaseUji();
   const { prisma } = await import("../lib/prisma");
-  const { authUserId, dipanggil, seed, tutup } = await supabaseUji();
+  const authUserId = randomUUID();
 
   try {
     assert.equal(await prisma.angkatan.count(), 0, "Gunakan database uji baru.");
@@ -85,7 +56,7 @@ test("seed konten menjaga kelas dan konten terbit, seed demo menolak database be
       typeof error === "object" && error !== null && "stderr" in error &&
       typeof error.stderr === "string" && error.stderr.includes("Seed demo memerlukan database tanpa angkatan.")
     );
-    assert.deepEqual(dipanggil, []);
+
     assert.deepEqual(await prisma.angkatan.findUnique({ where: { id: angkatan.id } }), angkatan);
     assert.equal(await prisma.peserta.count(), 1);
     assert.deepEqual(await prisma.instruktur.findUnique({ where: { id: instruktur.id } }), instruktur);
@@ -95,38 +66,27 @@ test("seed konten menjaga kelas dan konten terbit, seed demo menolak database be
     await prisma.instruktur.delete({ where: { id: instruktur.id } });
   } finally {
     await prisma.$disconnect();
-    await tutup();
+
   }
 });
 
 test("seed demo membuat satu angkatan utuh dan dapat diulang setelah galat transaksi", async () => {
   pastikanDatabaseUji();
   const { prisma } = await import("../lib/prisma");
-  const { seed, tutup } = await supabaseUji();
+
 
   try {
     assert.equal(await prisma.angkatan.count(), 0, "Gunakan database uji baru.");
     await prisma.$executeRaw`
-      CREATE FUNCTION gagal_demo_uji() RETURNS trigger LANGUAGE plpgsql AS $$
-      BEGIN
-        IF NEW.kode_peserta = 'JBR-TK-03' THEN
-          RAISE EXCEPTION 'Galat peserta demo uji';
-        END IF;
-        RETURN NEW;
-      END;
-      $$
+      ALTER TABLE peserta ADD CONSTRAINT gagal_demo_uji CHECK (kode_peserta <> 'JBR-TK-03')
     `;
-    await prisma.$executeRaw`
-      CREATE TRIGGER gagal_demo_uji BEFORE INSERT ON peserta
-      FOR EACH ROW EXECUTE FUNCTION gagal_demo_uji()
-    `;
-    await assert.rejects(seed("--demo"), /Galat peserta demo uji/);
+    await assert.rejects(seed("--demo"), /gagal_demo_uji/);
     assert.equal(await prisma.angkatan.count(), 0);
     assert.equal(await prisma.peserta.count(), 0);
     assert.equal(await prisma.statusTes.count(), 0);
     assert.equal(await prisma.sesiAR.count(), 0);
-    await prisma.$executeRaw`DROP TRIGGER gagal_demo_uji ON peserta`;
-    await prisma.$executeRaw`DROP FUNCTION gagal_demo_uji()`;
+    await prisma.$executeRaw`ALTER TABLE peserta DROP CHECK gagal_demo_uji`;
+
 
     const hasil = await Promise.allSettled([seed("--demo"), seed("--demo")]);
     assert.equal(hasil.filter(({ status }) => status === "fulfilled").length, 1);
@@ -140,6 +100,6 @@ test("seed demo membuat satu angkatan utuh dan dapat diulang setelah galat trans
     assert.ok(await prisma.sesiAR.count());
   } finally {
     await prisma.$disconnect();
-    await tutup();
+
   }
 });

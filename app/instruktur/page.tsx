@@ -3,7 +3,7 @@ import { redirect } from "next/navigation";
 import { prisma } from "@/lib/prisma";
 import { statusJadwalAngkatan } from "@/lib/diagnostik-sikatri";
 import { angkatanPenelitianInstruktur, pesertaPenelitianInstruktur, rekapInstruktur } from "@/lib/akses-instruktur";
-import { getInstrukturSession } from "@/lib/supabase-server";
+import { getInstrukturSession } from "@/lib/instruktur-server";
 import { InstrukturShell } from "./_components/InstrukturShell";
 import { RingkasanClient, type RekapRow } from "./RingkasanClient";
 

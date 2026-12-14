@@ -1,3 +1,4 @@
+import { penolakanBelajar } from "@/lib/pengukuran-awal";
 import { persetujuanBerlaku } from "@/lib/persetujuan";
 import { NextResponse } from "next/server";
 import { z } from "zod";
@@ -25,6 +26,8 @@ export async function GET(request: Request) {
     if (!persetujuanBerlaku(session)) {
       return NextResponse.json({ error: "Persetujuan peserta diperlukan." }, { status: 403 });
     }
+    const ditolak = await penolakanBelajar(session.pesertaId);
+    if (ditolak) return ditolak;
 
     const daftar = await prisma.progresMateri.findMany({
       where: { pesertaId: session.pesertaId },
@@ -50,6 +53,8 @@ export async function POST(request: Request) {
     if (!persetujuanBerlaku(session)) {
       return NextResponse.json({ error: "Persetujuan peserta diperlukan." }, { status: 403 });
     }
+    const ditolak = await penolakanBelajar(session.pesertaId);
+    if (ditolak) return ditolak;
 
     const id = z.string().regex(/^[a-z0-9-]{1,80}$/i).nullable()
       .safeParse(request.headers.get("x-sikatri-permintaan"));

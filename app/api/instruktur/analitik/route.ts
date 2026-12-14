@@ -3,7 +3,7 @@ import { JenisTes } from "@prisma/client";
 import { bacaKontenMateri } from "@/lib/konten-materi";
 import { prisma } from "@/lib/prisma";
 import { angkatanPenelitianInstruktur, pesertaPenelitianInstruktur } from "@/lib/akses-instruktur";
-import { getInstrukturSession } from "@/lib/supabase-server";
+import { getInstrukturSession } from "@/lib/instruktur-server";
 import type { SoalPilihanGanda } from "@/lib/konten-types";
 import { BATAS_TEORI, statusJadwalAngkatan, tentukanStatusTeori } from "@/lib/diagnostik-sikatri";
 
@@ -254,7 +254,7 @@ export async function GET(request: Request) {
                 nilai: true,
                 selesaiAt: true,
                 jawabanJson: true,
-                instrumen: { select: { id: true, judul: true, dibuatAt: true, soalJson: true } },
+                instrumen: { select: { id: true, jenis: true, judul: true, dibuatAt: true, soalJson: true } },
               },
             },
             sesiAR: {
@@ -431,7 +431,7 @@ export async function GET(request: Request) {
         ] as const).flatMap(({ jenis, instrumen, jumlahButir }) => instrumen ? [{
           jenis,
           id: instrumen.id,
-          judul: instrumen.judul,
+          judul: instrumen.jenis === jenis ? instrumen.judul : jenis === "PRETEST" ? "Pretest (Form B)" : "Posttest (Form A)",
           dibuatAt: instrumen.dibuatAt.toISOString(),
           jumlahButir,
         }] : []),

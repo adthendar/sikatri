@@ -1,6 +1,6 @@
 /** Menyiapkan konten bawaan dan akun instruktur. --demo menambah data contoh pada database tanpa angkatan. */
 import { PrismaClient, Jangkar, JenisTes, TipeEventAR, Prisma } from "@prisma/client";
-import { createClient } from "@supabase/supabase-js";
+import { SOAL_PRETEST, SOAL_POSTTEST, ANGKET_LITERASI_DIGITAL, ANGKET_EFIKASI_DIRI } from "./instrumen";
 import bcrypt from "bcryptjs";
 import type {
   KontenMateriJson,
@@ -25,9 +25,9 @@ const INSTRUKTUR_NAMA = "Kharisma Hermawati, S.Pd.";
 const ANGKATAN_NAMA = "Demo Sikatri";
 const ANGKATAN_KEJURUAN = "Tata Kecantikan";
 const ANGKATAN_LOKASI = "UPT BLK Jember";
-const ANGKATAN_KODE_UNIT = "S.96KEC01.032.2";
+const ANGKATAN_KODE_UNIT = "S.96KEC01.081.2";
 const ANGKATAN_JUDUL_UNIT =
-  "Rias Wajah Sikatri (Korektif Kelainan Kulit Wajah)";
+  "Merias Wajah Sikatri";
 
 // ============================================================
 // 1. KONTEN 3 MODUL MATERI INTERAKTIF (RIAS WAJAH SIKATRI KOREKTIF)
@@ -487,325 +487,6 @@ const LANGKAH_PRAKTIK_DATA = [
 // 3. INSTRUMEN EVALUASI & ANGKET BAWAAN (100% RIAS SIKATRI KOREKTIF)
 // ============================================================
 
-const SOAL_PRETEST: SoalPilihanGanda[] = [
-  {
-    id: "pre-1",
-    pertanyaan:
-      "Dalam pembelajaran Tata Kecantikan, Rias Wajah Sikatri merujuk pada teknik...",
-    opsi: [
-      "Rias fantasi panggung dengan warna neon mencolok",
-      "Rias wajah korektif untuk menyamarkan kelainan kulit seperti jerawat, bekas jerawat, flek, dark circle, dan smile line",
-      "Perawatan sulam alis semi-permanen",
-      "Penataan sanggul tradisional daerah",
-    ],
-    kunciIndex: 1,
-    pembahasan:
-      "Rias wajah sikatri adalah teknik rias wajah korektif untuk menyamarkan kelainan warna dan tekstur kulit sehingga wajah tampak halus dan merata.",
-    kompetensi: "Analisis Kulit & Primer",
-  },
-  {
-    id: "pre-2",
-    pertanyaan:
-      "Urutan awal yang benar sebelum mengaplikasikan concealer korektor warna pada wajah klien adalah...",
-    opsi: [
-      "Bedak matte lalu shading lalu primer",
-      "Identifikasi kelainan kulit, pembersihan wajah, pelembap ringan, lalu aplikasi primer tipis",
-      "Langsung mengoleskan foundation tebal tanpa pembersihan",
-      "Highlight bawah mata sebelum korektor oranye",
-    ],
-    kunciIndex: 1,
-    pembahasan:
-      "Tahap 0 (identifikasi & pembersihan) dan Tahap 1 (primer tipis) menyiapkan permukaan kulit yang halus agar korektor menempel optimal.",
-    kompetensi: "Analisis Kulit & Primer",
-  },
-  {
-    id: "pre-3",
-    pertanyaan:
-      "Sesuai roda warna komplementer, warna concealer korektor yang paling tepat untuk menetralkan jerawat kemerahan adalah...",
-    opsi: ["Kuning muda", "Hijau lembut", "Biru pastel", "Ungu tua"],
-    kunciIndex: 1,
-    pembahasan:
-      "Warna hijau berseberangan dengan merah pada roda warna sehingga menetralkan kemerahan jerawat sebelum ditimpa foundation.",
-    kompetensi: "Color Corrector",
-  },
-  {
-    id: "pre-4",
-    pertanyaan:
-      "Kelainan kulit wajah manakah yang paling tepat dinetralkan menggunakan concealer korektor warna oranye atau peach?",
-    opsi: [
-      "Jerawat baru yang berwarna merah terang",
-      "Dark circle bawah mata, flek kecokelatan, dan bayangan gelap smile line",
-      "Pori kulit yang mengilap berminyak",
-      "Kemerahan di sekitar cuping hidung",
-    ],
-    kunciIndex: 1,
-    pembahasan:
-      "Pigmen kebiruan hingga cokelat gelap pada dark circle, flek, dan smile line dinetralkan oleh rona hangat peach atau oranye.",
-    kompetensi: "Color Corrector",
-  },
-  {
-    id: "pre-5",
-    pertanyaan:
-      "Teknik aplikasi foundation pada Tahap 3 agar lapisan korektor hijau dan oranye di bawahnya tidak bergeser adalah...",
-    opsi: [
-      "Menggosok cepat bolak-balik memakai kapas kering",
-      "Menepuk perlahan secara vertikal (tap/stippling) memakai spons lembap",
-      "Menyeret kuas keras dari dahi ke dagu",
-      "Mencampur foundation dengan air keran langsung di pipi",
-    ],
-    kunciIndex: 1,
-    pembahasan:
-      "Teknik tap/stippling menjaga lapisan korektor tetap pada titik noda sambil menyatukan warna kulit secara merata.",
-    kompetensi: "Teknik Foundation",
-  },
-  {
-    id: "pre-6",
-    pertanyaan:
-      "Saat membuat shading cekungan pipi dari pangkal telinga mengarah ke sudut bibir, di manakah batas akhir yang benar agar wajah tidak tampak turun?",
-    opsi: [
-      "Ditarik penuh sampai menyentuh sudut bibir",
-      "Berhenti sejajar garis vertikal tengah pupil (atau sudut luar mata), lalu dibaurkan ke atas",
-      "Ditarik turun hingga ke bawah dagu",
-      "Hanya ditotol di dekat cuping hidung",
-    ],
-    kunciIndex: 1,
-    pembahasan:
-      "Shading pipi dimulai dari atas telinga di bawah tulang pipi dan berhenti di garis tengah pupil/sudut luar mata agar memberi efek lifting.",
-    kompetensi: "Pemetaan Shading",
-  },
-  {
-    id: "pre-7",
-    pertanyaan:
-      "Area wajah manakah yang tepat diberi Highlight pada Tahap 5 agar wajah tampak cerah dan berdimensi?",
-    opsi: [
-      "Garis rahang dan pinggir rambut",
-      "Tengah dahi, garis tipis puncak tulang hidung, dan segitiga terbalik bawah mata (under eye)",
-      "Seluruh area bekas jerawat yang menonjol",
-      "Sisi kiri dan kanan batang hidung",
-    ],
-    kunciIndex: 1,
-    pembahasan:
-      "Highlight pada tengah dahi, garis tipis tulang hidung, dan segitiga terbalik under eye menonjolkan pusat cahaya wajah agar tampak segar.",
-    kompetensi: "Highlight & Bedak",
-  },
-  {
-    id: "pre-8",
-    pertanyaan:
-      "Apa tujuan utama Tahap 6 mengaplikasikan bedak matte tipis di akhir tahapan koreksi warna?",
-    opsi: [
-      "Mengubah undertone kulit klien menjadi jauh lebih gelap",
-      "Mengunci riasan krim agar tahan lama dan bebas kilap berlebih tanpa meredam efek highlight",
-      "Menghapus seluruh shading yang sudah dibuat",
-      "Menggantikan fungsi pelembap sebelum merias",
-    ],
-    kunciIndex: 1,
-    pembahasan:
-      "Bedak matte/translucent tipis mengunci korektor dan foundation agar tidak bergeser serta mengontrol minyak di zona T.",
-    kompetensi: "Highlight & Bedak",
-  },
-];
-
-const SOAL_POSTTEST: SoalPilihanGanda[] = [
-  {
-    id: "post-1",
-    pertanyaan:
-      "Klien datang dengan jerawat kemerahan di kedua pipi dan dark circle kebiruan di bawah mata. Kombinasi korektor Tahap 2 yang paling tepat adalah...",
-    opsi: [
-      "Korektor hijau untuk seluruh wajah termasuk bawah mata",
-      "Korektor hijau tipis tepat di titik jerawat pipi, serta korektor peach/oranye tipis di area dark circle bawah mata",
-      "Korektor oranye di titik jerawat dan hijau di bawah mata",
-      "Langsung menumpuk bedak tabur tebal tanpa korektor",
-    ],
-    kunciIndex: 1,
-    pembahasan:
-      "Setiap kelainan warna memerlukan pasangan warna komplementer tepat: hijau untuk merah jerawat dan peach/oranye untuk dark circle gelap.",
-    kompetensi: "Color Corrector",
-  },
-  {
-    id: "post-2",
-    pertanyaan:
-      "Saat meratakan foundation di pipi klien yang sudah diberi korektor hijau, tiba-tiba warna merah jerawat muncul kembali. Penyebab paling mungkin adalah...",
-    opsi: [
-      "Spons terlalu sering ditepuk lembut secara vertikal",
-      "Foundation diaplikasikan dengan cara digosok/diseret sehingga korektor hijau tergeser dari titik jerawat",
-      "Klien mengenakan bandana pelindung rambut",
-      "Pencahayaan ruangan terlalu terang",
-    ],
-    kunciIndex: 1,
-    pembahasan:
-      "Gerakan menggosok mengangkat lapisan korektor di bawahnya. Solusinya adalah teknik tap/stippling perlahan.",
-    kompetensi: "Teknik Foundation",
-  },
-  {
-    id: "post-3",
-    pertanyaan:
-      "Pada klien berkulit sawo matang dengan flek kecokelatan di tulang pipi dan smile line gelap, pilihan warna korektor yang tidak membuat wajah terlihat abu-abu (ashy) adalah...",
-    opsi: [
-      "Concealer putih terang langsung tanpa korektor",
-      "Korektor oranye hangat tipis sebelum foundation sewarna kulit sawo matang",
-      "Korektor hijau pekat di seluruh tulang pipi",
-      "Bedak tabur putih tebal di garis senyum",
-    ],
-    kunciIndex: 1,
-    pembahasan:
-      "Korektor oranye hangat menetralkan pigmen gelap pada kulit sawo matang sehingga hasil foundation tetap hangat alami dan tidak keabuan.",
-    kompetensi: "Color Corrector",
-  },
-  {
-    id: "post-4",
-    pertanyaan:
-      "Klien memiliki bekas jerawat bertekstur (pori besar) di pipi bagian dalam. Langkah persiapan Tahap 1 dan pemilihan produk Tahap 5 yang paling tepat adalah...",
-    opsi: [
-      "Melewatkan primer dan menambahkan highlighter shimmer tebal di pipi dalam",
-      "Menekan pore-blurring primer tipis pada pipi dalam dan menghindari shimmer di area bertekstur",
-      "Mengoleskan minyak wajah tebal di atas bekas jerawat",
-      "Menggunakan shading gelap di tengah pipi",
-    ],
-    kunciIndex: 1,
-    pembahasan:
-      "Pore-blurring primer menghaluskan tampilan pori, sedangkan shimmer dihindari pada area bertekstur karena menonjolkan ketidakrataan kulit.",
-    kompetensi: "Analisis Kulit & Primer",
-  },
-  {
-    id: "post-5",
-    pertanyaan:
-      "Saat melakukan shading dahi dan hidung pada Tahap 4, area manakah yang paling tepat agar wajah proporsional dan tidak terlihat kotor?",
-    opsi: [
-      "Menutup seluruh tengah dahi dan ujung hidung dengan warna cokelat gelap",
-      "Pelipis dan pinggir garis rambut dahi atas (membiarkan tengah dahi bersih) serta dua garis tipis sejajar di sisi batang hidung",
-      "Mengoleskan shading di bawah mata sampai pipi tengah",
-      "Menarik garis tebal dari alis sampai bibir atas",
-    ],
-    kunciIndex: 1,
-    pembahasan:
-      "Shading dahi difokuskan di pelipis dan pinggir garis rambut agar tengah dahi tetap cerah, sementara shading hidung dibuat dua garis tipis sejajar di sisi batang hidung.",
-    kompetensi: "Pemetaan Shading",
-  },
-  {
-    id: "post-6",
-    pertanyaan:
-      "Pada Tahap 6, peserta mengunci riasan memakai bedak matte, namun garis smile line klien justru tampak retak (creasing) 15 menit kemudian. Perbaikan teknis terbaik adalah...",
-    opsi: [
-      "Menambahkan lapisan bedak tabur jauh lebih tebal di lipatan senyum",
-      "Meratakan lipatan terlebih dahulu dengan spons lembap lalu mengunci bedak sangat tipis saja di area smile line",
-      "Mengoleskan primer di atas bedak tabur",
-      "Menambahkan contour gelap di sepanjang smile line",
-    ],
-    kunciIndex: 1,
-    pembahasan:
-      "Penumpukan produk krim dan bedak berlebih di area gerak tinggi seperti smile line memicu creasing; ratakan dulu lalu set sangat tipis.",
-    kompetensi: "Highlight & Bedak",
-  },
-  {
-    id: "post-7",
-    pertanyaan:
-      "Bagaimana peletakan shading rahang dan pipi yang benar pada Tahap 4 untuk membentuk ilusi wajah lebih tirus dan tegas?",
-    opsi: [
-      "Di atas tulang pipi tepat di bawah bulu mata bawah",
-      "Di bawah garis tulang rahang dari bawah telinga ke dagu, serta di cekungan bawah tulang pipi berhenti sejajar tengah pupil",
-      "Di tengah dagu berbentuk lingkaran besar",
-      "Di sepanjang garis senyum hingga cuping hidung",
-    ],
-    kunciIndex: 1,
-    pembahasan:
-      "Shading rahang diletakkan tepat di bawah tulang rahang dan shading pipi berhenti di garis tengah pupil membentuk pola huruf 3 yang halus.",
-    kompetensi: "Pemetaan Shading",
-  },
-  {
-    id: "post-8",
-    pertanyaan:
-      "Pada Tahap 7 (Evaluasi Sebelum vs Sesudah), indikator keberhasilan utama Rias Wajah Sikatri yang baik adalah...",
-    opsi: [
-      "Warna korektor hijau dan oranye masih terlihat jelas agar proses tampak menonjol",
-      "Kelainan kulit tersamar alami, warna wajah serasi dengan leher, gradasi shading-highlight menyatu tanpa garis tajam, dan kulit tetap tampak halus",
-      "Wajah tampak dua tingkat jauh lebih putih dibandingkan warna leher",
-      "Seluruh wajah mengilap berminyak tanpa penguncian bedak",
-    ],
-    kunciIndex: 1,
-    pembahasan:
-      "Keberhasilan rias korektif sikatri dinilai dari penyamaran noda yang halus, warna menyatu dengan leher, dan dimensi wajah yang seimbang.",
-    kompetensi: "Teknik Foundation",
-  },
-];
-
-const ANGKET_LITERASI_DIGITAL: PernyataanAngket[] = [
-  {
-    id: "ld-1",
-    pernyataan:
-      "Saya mampu mengoperasikan aplikasi pembelajaran web dan filter AR 8 tahap pada ponsel tanpa kesulitan navigasi.",
-    dimensi: "Operasional Teknis",
-  },
-  {
-    id: "ld-2",
-    pernyataan:
-      "Saya dapat memanfaatkan fitur panduan garis putus-putus dan Mode Tap Jerawat di AR Studio untuk memetakan area koreksi sebelum praktik nyata.",
-    dimensi: "Evaluasi Informasi Visual",
-  },
-  {
-    id: "ld-3",
-    pernyataan:
-      "Saya terbiasa mengakses modul pembelajaran digital secara mandiri untuk mengulang materi teori warna korektor, shading, dan highlight.",
-    dimensi: "Kemandirian Belajar Digital",
-  },
-  {
-    id: "ld-4",
-    pernyataan:
-      "Saya memahami pentingnya privasi data wajah serta memastikan foto hasil simulasi AR hanya tersimpan secara lokal di perangkat pribadi.",
-    dimensi: "Keamanan & Etika Digital",
-  },
-  {
-    id: "ld-5",
-    pernyataan:
-      "Saya mampu memanfaatkan fitur Split-Screen Sebelum vs Sesudah dan Galeri lokal sebagai bahan perbandingan saat praktik langsung.",
-    dimensi: "Pemanfaatan Media Hybrid",
-  },
-  {
-    id: "ld-6",
-    pernyataan:
-      "Saya dapat mengatasi kendala teknis dasar seperti pengaturan pencahayaan kamera dan izin akses browser saat memakai WebAR.",
-    dimensi: "Pemecahan Masalah Digital",
-  },
-];
-
-const ANGKET_EFIKASI_DIRI: PernyataanAngket[] = [
-  {
-    id: "ed-1",
-    pernyataan:
-      "Saya yakin mampu mengidentifikasi kelainan kulit wajah (jerawat, bekas jerawat, flek, dark circle, dan smile line) secara tepat pada Tahap 0.",
-    dimensi: "Keyakinan Analisis Kulit",
-  },
-  {
-    id: "ed-2",
-    pernyataan:
-      "Saya merasa percaya diri menentukan pasangan warna korektor hijau dan oranye/peach sesuai kelainan kulit dan warna kulit klien.",
-    dimensi: "Keyakinan Color Correcting",
-  },
-  {
-    id: "ed-3",
-    pernyataan:
-      "Saya yakin dapat meratakan foundation dengan teknik tap/stippling tanpa menggeser lapisan korektor di bawahnya.",
-    dimensi: "Keyakinan Teknik Foundation",
-  },
-  {
-    id: "ed-4",
-    pernyataan:
-      "Saya percaya diri memetakan zona shading (dahi, hidung, pipi, rahang) dan highlight (tengah dahi, tulang hidung, bawah mata) secara seimbang.",
-    dimensi: "Keyakinan Shading & Highlight",
-  },
-  {
-    id: "ed-5",
-    pernyataan:
-      "Saya mampu menyelesaikan seluruh 8 tahapan Rias Wajah Sikatri sesuai standar K3 Tata Kecantikan pada berbagai jenis kulit klien.",
-    dimensi: "Ketangguhan Praktik K3",
-  },
-  {
-    id: "ed-6",
-    pernyataan:
-      "Latihan simulasi 8 tahap di AR Studio membuat saya lebih tenang dan siap saat menjalani uji kompetensi praktik di depan asesor.",
-    dimensi: "Kesiapan Uji Kompetensi",
-  },
-];
-
 // ============================================================
 // 4. PROFIL AKTIVITAS KELAS REALISTIS (15 PESERTA + DEMO-01)
 // ============================================================
@@ -838,7 +519,7 @@ const PROFIL_KELAS: ProfilPesertaSeed[] = [
     kodeAkses: "password",
     namaPanggilan: "Ayu Lestari",
     aktif: true,
-    preSalahIds: ["pre-4", "pre-6", "pre-8"],
+    preSalahIds: ["pre-4", "pre-6", "pre-8", "pre-14", "pre-16", "pre-18"],
     postSalahIds: [],
     materiSelesaiCount: 3,
     kuisMateriSkor: [100, 100, 100],
@@ -856,7 +537,7 @@ const PROFIL_KELAS: ProfilPesertaSeed[] = [
     kodeAkses: "password",
     namaPanggilan: "Dewi Kusuma Wardhani",
     aktif: true,
-    preSalahIds: ["pre-4", "pre-6"],
+    preSalahIds: ["pre-4", "pre-6", "pre-14", "pre-16"],
     postSalahIds: [],
     materiSelesaiCount: 3,
     kuisMateriSkor: [100, 100, 67],
@@ -873,8 +554,8 @@ const PROFIL_KELAS: ProfilPesertaSeed[] = [
     kodeAkses: "password",
     namaPanggilan: "Nadia Putri Rahmawati",
     aktif: true,
-    preSalahIds: ["pre-3", "pre-4", "pre-6", "pre-7"],
-    postSalahIds: ["post-5"],
+    preSalahIds: ["pre-3", "pre-4", "pre-6", "pre-7", "pre-13", "pre-14", "pre-16", "pre-17"],
+    postSalahIds: ["post-5", "post-15"],
     materiSelesaiCount: 3,
     kuisMateriSkor: [67, 100, 100],
     sesiArList: [
@@ -891,8 +572,8 @@ const PROFIL_KELAS: ProfilPesertaSeed[] = [
     kodeAkses: "password",
     namaPanggilan: "Rina Wulandari",
     aktif: true,
-    preSalahIds: ["pre-4", "pre-6", "pre-8"],
-    postSalahIds: ["post-5", "post-7"],
+    preSalahIds: ["pre-4", "pre-6", "pre-8", "pre-14", "pre-16", "pre-18"],
+    postSalahIds: ["post-5", "post-7", "post-15", "post-17"],
     materiSelesaiCount: 3,
     kuisMateriSkor: [100, 67, 67],
     sesiArList: [
@@ -908,8 +589,8 @@ const PROFIL_KELAS: ProfilPesertaSeed[] = [
     kodeAkses: "password",
     namaPanggilan: "Siti Aminah",
     aktif: true,
-    preSalahIds: ["pre-2", "pre-4", "pre-6", "pre-7"],
-    postSalahIds: ["post-3"],
+    preSalahIds: ["pre-2", "pre-4", "pre-6", "pre-7", "pre-12", "pre-14", "pre-16", "pre-17"],
+    postSalahIds: ["post-3", "post-13"],
     materiSelesaiCount: 3,
     kuisMateriSkor: [67, 100, 67],
     sesiArList: [
@@ -925,7 +606,7 @@ const PROFIL_KELAS: ProfilPesertaSeed[] = [
     kodeAkses: "password",
     namaPanggilan: "Putri Anggraini",
     aktif: true,
-    preSalahIds: ["pre-6", "pre-8"],
+    preSalahIds: ["pre-6", "pre-8", "pre-16", "pre-18"],
     postSalahIds: [],
     materiSelesaiCount: 3,
     kuisMateriSkor: [100, 100, 100],
@@ -943,8 +624,8 @@ const PROFIL_KELAS: ProfilPesertaSeed[] = [
     kodeAkses: "password",
     namaPanggilan: "Fitri Handayani",
     aktif: true,
-    preSalahIds: ["pre-4", "pre-5", "pre-6"],
-    postSalahIds: ["post-7"],
+    preSalahIds: ["pre-4", "pre-5", "pre-6", "pre-14", "pre-15", "pre-16"],
+    postSalahIds: ["post-7", "post-17"],
     materiSelesaiCount: 3,
     kuisMateriSkor: [100, 67, 100],
     sesiArList: [
@@ -960,8 +641,8 @@ const PROFIL_KELAS: ProfilPesertaSeed[] = [
     kodeAkses: "password",
     namaPanggilan: "Maya Puspitasari",
     aktif: true,
-    preSalahIds: ["pre-2", "pre-3", "pre-4", "pre-6", "pre-7"],
-    postSalahIds: ["post-5", "post-6", "post-7"],
+    preSalahIds: ["pre-2", "pre-3", "pre-4", "pre-6", "pre-7", "pre-12", "pre-13", "pre-14", "pre-16", "pre-17"],
+    postSalahIds: ["post-5", "post-6", "post-7", "post-15", "post-16", "post-17"],
     materiSelesaiCount: 2,
     kuisMateriSkor: [67, 100],
     sesiArList: [
@@ -977,7 +658,7 @@ const PROFIL_KELAS: ProfilPesertaSeed[] = [
     kodeAkses: "password",
     namaPanggilan: "Laila Nur Fadilah",
     aktif: true,
-    preSalahIds: ["pre-4", "pre-6", "pre-8"],
+    preSalahIds: ["pre-4", "pre-6", "pre-8", "pre-14", "pre-16", "pre-18"],
     postSalahIds: [],
     materiSelesaiCount: 3,
     kuisMateriSkor: [100, 100, 100],
@@ -994,8 +675,8 @@ const PROFIL_KELAS: ProfilPesertaSeed[] = [
     kodeAkses: "password",
     namaPanggilan: "Dinda Kartika Sari",
     aktif: true,
-    preSalahIds: ["pre-4", "pre-6"],
-    postSalahIds: ["post-5"],
+    preSalahIds: ["pre-4", "pre-6", "pre-14", "pre-16"],
+    postSalahIds: ["post-5", "post-15"],
     materiSelesaiCount: 3,
     kuisMateriSkor: [100, 67, 100],
     sesiArList: [
@@ -1011,8 +692,8 @@ const PROFIL_KELAS: ProfilPesertaSeed[] = [
     kodeAkses: "password",
     namaPanggilan: "Ratna Oktaviani",
     aktif: true,
-    preSalahIds: ["pre-3", "pre-5", "pre-6", "pre-7"],
-    postSalahIds: ["post-6", "post-7"],
+    preSalahIds: ["pre-3", "pre-5", "pre-6", "pre-7", "pre-13", "pre-15", "pre-16", "pre-17"],
+    postSalahIds: ["post-6", "post-7", "post-16", "post-17"],
     materiSelesaiCount: 3,
     kuisMateriSkor: [67, 67, 67],
     sesiArList: [
@@ -1028,8 +709,8 @@ const PROFIL_KELAS: ProfilPesertaSeed[] = [
     kodeAkses: "password",
     namaPanggilan: "Intan Permatasari",
     aktif: true,
-    preSalahIds: ["pre-4", "pre-6", "pre-8"],
-    postSalahIds: ["post-2"],
+    preSalahIds: ["pre-4", "pre-6", "pre-8", "pre-14", "pre-16", "pre-18"],
+    postSalahIds: ["post-2", "post-12"],
     materiSelesaiCount: 3,
     kuisMateriSkor: [100, 100, 67],
     sesiArList: [
@@ -1046,8 +727,8 @@ const PROFIL_KELAS: ProfilPesertaSeed[] = [
     kodeAkses: "password",
     namaPanggilan: "Vina Maulida",
     aktif: true,
-    preSalahIds: ["pre-4", "pre-5", "pre-6", "pre-8"],
-    postSalahIds: ["post-3", "post-5", "post-6"],
+    preSalahIds: ["pre-4", "pre-5", "pre-6", "pre-8", "pre-14", "pre-15", "pre-16", "pre-18"],
+    postSalahIds: ["post-3", "post-5", "post-6", "post-13", "post-15", "post-16"],
     materiSelesaiCount: 2,
     kuisMateriSkor: [100, 67],
     sesiArList: [
@@ -1063,7 +744,7 @@ const PROFIL_KELAS: ProfilPesertaSeed[] = [
     kodeAkses: "password",
     namaPanggilan: "Tiara Kusumaningrum",
     aktif: true,
-    preSalahIds: ["pre-4", "pre-6"],
+    preSalahIds: ["pre-4", "pre-6", "pre-14", "pre-16"],
     postSalahIds: [],
     materiSelesaiCount: 3,
     kuisMateriSkor: [100, 100, 100],
@@ -1080,8 +761,8 @@ const PROFIL_KELAS: ProfilPesertaSeed[] = [
     kodeAkses: "password",
     namaPanggilan: "Nabila Azzahra",
     aktif: true,
-    preSalahIds: ["pre-3", "pre-4", "pre-6", "pre-7"],
-    postSalahIds: ["post-5", "post-7"],
+    preSalahIds: ["pre-3", "pre-4", "pre-6", "pre-7", "pre-13", "pre-14", "pre-16", "pre-17"],
+    postSalahIds: ["post-5", "post-7", "post-15", "post-17"],
     materiSelesaiCount: 3,
     kuisMateriSkor: [67, 100, 67],
     sesiArList: [
@@ -1114,7 +795,7 @@ const PROFIL_KELAS: ProfilPesertaSeed[] = [
     kodeAkses: "password",
     namaPanggilan: "Validator Ahli",
     aktif: true,
-    preSalahIds: ["pre-4", "pre-6"],
+    preSalahIds: ["pre-4", "pre-6", "pre-14", "pre-16"],
     postSalahIds: null,
     materiSelesaiCount: 2,
     kuisMateriSkor: [100, 67],
@@ -1161,91 +842,18 @@ function buatJawabanAngket(
   return { jawaban, nilai };
 }
 
-async function ensureSupabaseAuthAndStorage(): Promise<string> {
-  const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
-  const serviceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
-
-  if (!supabaseUrl || !serviceRoleKey) {
-    throw new Error(
-      "NEXT_PUBLIC_SUPABASE_URL dan SUPABASE_SERVICE_ROLE_KEY wajib tersedia di .env untuk seeding."
-    );
-  }
-
-  const supabase = createClient(supabaseUrl, serviceRoleKey, {
-    auth: { autoRefreshToken: false, persistSession: false },
-  });
-
-  let authUserId: string | null = null;
-  const { data: listData, error: listError } = await supabase.auth.admin.listUsers({
-    page: 1,
-    perPage: 100,
-  });
-
-  if (listError) {
-    throw new Error(`Gagal membaca daftar user Supabase Auth: ${listError.message}`);
-  }
-
-  const existingUser = listData.users.find(
-    (u) => u.email?.toLowerCase() === INSTRUKTUR_EMAIL.toLowerCase()
-  );
-
-  if (existingUser) {
-    authUserId = existingUser.id;
-    console.log(`[Auth] User instruktur siap (${INSTRUKTUR_EMAIL}, id=${authUserId})`);
-  } else {
-    if (!INSTRUKTUR_PASSWORD || INSTRUKTUR_PASSWORD.length < 12) {
-      throw new Error("Untuk instruktur baru, isi SEED_INSTRUKTUR_PASSWORD minimal 12 karakter.");
-    }
-    const { data: created, error: createErr } = await supabase.auth.admin.createUser({
-      email: INSTRUKTUR_EMAIL,
-      password: INSTRUKTUR_PASSWORD,
-      email_confirm: true,
-      user_metadata: { nama: INSTRUKTUR_NAMA, peran: "instruktur" },
-    });
-    if (createErr || !created.user) {
-      throw new Error(`Gagal membuat user instruktur: ${createErr?.message ?? "unknown"}`);
-    }
-    authUserId = created.user.id;
-    console.log(`[Auth] User instruktur baru dibuat (${INSTRUKTUR_EMAIL}, id=${authUserId})`);
-  }
-
-  const { data: buckets, error: bucketListErr } = await supabase.storage.listBuckets();
-  if (bucketListErr) {
-    throw new Error(`Gagal memeriksa daftar bucket Storage: ${bucketListErr.message}`);
-  }
-
-  const existingBucket = buckets.find((b) => b.name === "sikatri");
-  if (!existingBucket) {
-    const { error: createBucketErr } = await supabase.storage.createBucket("sikatri", {
-      public: true,
-      allowedMimeTypes: ["image/png", "image/webp", "image/jpeg"],
-      fileSizeLimit: 2 * 1024 * 1024,
-    });
-    if (createBucketErr) {
-      throw new Error(`Gagal membuat bucket 'sikatri': ${createBucketErr.message}`);
-    }
-    console.log("[Storage] Bucket publik 'sikatri' berhasil dibuat.");
-  } else {
-    console.log("[Storage] Bucket 'sikatri' tersedia.");
-  }
-
-  return authUserId;
-}
-
 async function siapkanInstruktur() {
-  const authUserId = await ensureSupabaseAuthAndStorage();
-
+  const email = INSTRUKTUR_EMAIL;
+  const akun = await prisma.instruktur.findUnique({ where: { email } });
+  if (akun?.passwordHash) return akun;
+  if (!INSTRUKTUR_PASSWORD || INSTRUKTUR_PASSWORD.length < 12 || bcrypt.truncates(INSTRUKTUR_PASSWORD)) {
+    throw new Error("Isi SEED_INSTRUKTUR_PASSWORD minimal 12 karakter.");
+  }
+  const passwordHash = await bcrypt.hash(INSTRUKTUR_PASSWORD, 12);
   return prisma.instruktur.upsert({
-    where: { email: INSTRUKTUR_EMAIL },
-    update: {
-      authUserId,
-      nama: INSTRUKTUR_NAMA,
-    },
-    create: {
-      authUserId,
-      email: INSTRUKTUR_EMAIL,
-      nama: INSTRUKTUR_NAMA,
-    },
+    where: { email },
+    update: { passwordHash },
+    create: { email, nama: INSTRUKTUR_NAMA, authUserId: crypto.randomUUID(), passwordHash },
   });
 }
 
@@ -1400,7 +1008,7 @@ async function main() {
       jenis: JenisTes.ANGKET_LITERASI_DIGITAL,
       judul: "Angket Literasi Digital (Variabel X1)",
       deskripsi:
-        "Skala Likert 1 sampai 5 untuk mengukur kemampuan peserta dalam memanfaatkan media pembelajaran interaktif, filter AR 8 tahap, serta kesadaran privasi digital.",
+        "Skala Likert 1 sampai 5 untuk mengukur kemampuan digital peserta dalam belajar. Diisi sebelum memakai aplikasi.",
       durasiMenit: 10,
       url: "",
       soalJson: ANGKET_LITERASI_DIGITAL,
@@ -1409,7 +1017,7 @@ async function main() {
       jenis: JenisTes.ANGKET_EFIKASI_DIRI,
       judul: "Angket Efikasi Diri Praktik Rias Sikatri",
       deskripsi:
-        "Skala Likert 1 sampai 5 untuk mengukur tingkat keyakinan diri peserta dalam merencanakan dan mengeksekusi 8 tahapan Rias Wajah Sikatri Korektif.",
+        "Skala Likert 1 sampai 5 untuk mengukur tingkat keyakinan peserta menyelesaikan tugas rias wajah sikatri. Diisi sebelum memakai aplikasi.",
       durasiMenit: 10,
       url: "",
       soalJson: ANGKET_EFIKASI_DIRI,
@@ -1441,7 +1049,7 @@ async function main() {
 
   const kodeAksesHash = await Promise.all(PROFIL_KELAS.map((profil) => bcrypt.hash(profil.kodeAkses, 10)));
   await prisma.$transaction(async (db) => {
-    await db.$executeRaw`LOCK TABLE angkatan IN SHARE ROW EXCLUSIVE MODE`;
+    await db.$queryRaw`SELECT id FROM instruktur ORDER BY id LIMIT 1 FOR UPDATE`;
     await pastikanBelumAdaAngkatan(db);
     await isiDemo(db, instruktur.id, materiRecords, langkahRecords, sikatriBySlug, kodeAksesHash);
   }, { timeout: 60_000 });
@@ -1470,6 +1078,7 @@ async function isiDemo(
       kodeUnit: ANGKATAN_KODE_UNIT,
       judulUnit: ANGKATAN_JUDUL_UNIT,
       demo: true,
+      jenisAngkatan: "DEMO",
       tanggalMulai: new Date("2027-02-01"),
       tanggalSelesai: new Date("2027-03-15"),
       instrukturId,
@@ -1502,6 +1111,7 @@ async function isiDemo(
       data: {
         angkatanId: angkatan.id,
         kodePeserta: profil.kodePeserta,
+        formPretest: /[02468]$/.test(profil.kodePeserta) ? "B" : "A",
         kodeAksesHash: kodeAksesHash[profilIdx],
         namaPanggilan: profil.namaPanggilan,
         persetujuanAt: waktuSetuju,
@@ -1561,12 +1171,15 @@ async function isiDemo(
     }
 
     // 8c. StatusTes (Pretest, Posttest, Angket Literasi Digital, Angket Efikasi Diri)
-    const preBenar = Math.max(0, SOAL_PRETEST.length - profil.preSalahIds.length);
+    const dibalik = peserta.formPretest === "B";
+    const bankPre = dibalik ? SOAL_POSTTEST : SOAL_PRETEST;
+    const bankPost = dibalik ? SOAL_PRETEST : SOAL_POSTTEST;
+    const preBenar = Math.max(0, bankPre.length - profil.preSalahIds.length);
     if (preBenar > 0) {
-      const nilaiPre = Math.round((preBenar / SOAL_PRETEST.length) * 100);
+      const nilaiPre = Math.round((preBenar / bankPre.length) * 100);
       const jawabanPre = buatJawabanPilihanGanda(
-        SOAL_PRETEST,
-        profil.preSalahIds,
+        bankPre,
+        profil.preSalahIds.map(id => dibalik ? id.replace("pre-", "post-") : id),
         profilIdx
       );
       const tglPre = new Date(now - 5 * 86400 * 1000);
@@ -1578,28 +1191,29 @@ async function isiDemo(
           selesaiAt: tglPre,
           nilai: nilaiPre,
           benar: preBenar,
-          totalSoal: SOAL_PRETEST.length,
+          totalSoal: bankPre.length,
           jawabanJson: jawabanPre as Prisma.InputJsonValue,
         },
         create: {
           pesertaId: peserta.id,
           jenis: JenisTes.PRETEST,
+          form: peserta.formPretest,
           dibukaAt: new Date(tglPre.getTime() - 600 * 1000),
           selesaiAt: tglPre,
           nilai: nilaiPre,
           benar: preBenar,
-          totalSoal: SOAL_PRETEST.length,
+          totalSoal: bankPre.length,
           jawabanJson: jawabanPre as Prisma.InputJsonValue,
         },
       });
     }
 
     if (profil.postSalahIds !== null) {
-      const postBenar = Math.max(0, SOAL_POSTTEST.length - profil.postSalahIds.length);
-      const nilaiPost = Math.round((postBenar / SOAL_POSTTEST.length) * 100);
+      const postBenar = Math.max(0, bankPost.length - profil.postSalahIds.length);
+      const nilaiPost = Math.round((postBenar / bankPost.length) * 100);
       const jawabanPost = buatJawabanPilihanGanda(
-        SOAL_POSTTEST,
-        profil.postSalahIds,
+        bankPost,
+        profil.postSalahIds.map(id => dibalik ? id.replace("post-", "pre-") : id),
         profilIdx + 3
       );
       const tglPost = new Date(
@@ -1613,17 +1227,18 @@ async function isiDemo(
           selesaiAt: tglPost,
           nilai: nilaiPost,
           benar: postBenar,
-          totalSoal: SOAL_POSTTEST.length,
+          totalSoal: bankPost.length,
           jawabanJson: jawabanPost as Prisma.InputJsonValue,
         },
         create: {
           pesertaId: peserta.id,
           jenis: JenisTes.POSTTEST,
+          form: dibalik ? "A" : "B",
           dibukaAt: new Date(tglPost.getTime() - 720 * 1000),
           selesaiAt: tglPost,
           nilai: nilaiPost,
           benar: postBenar,
-          totalSoal: SOAL_POSTTEST.length,
+          totalSoal: bankPost.length,
           jawabanJson: jawabanPost as Prisma.InputJsonValue,
         },
       });

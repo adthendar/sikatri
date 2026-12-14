@@ -43,13 +43,12 @@ const sikatriRuntimeCaching: RuntimeCaching[] = [
       ],
     }),
   },
-  // Gambar PNG sikatri bawaan & unggahan publik di Supabase Storage (CacheFirst, 30 hari)
+  // Gambar PNG sikatri bawaan & unggahan publik di server (CacheFirst, 30 hari)
   {
     matcher: ({ url }) =>
       url.pathname.startsWith("/sikatri/") ||
       url.pathname.startsWith("/icons/") ||
-      (url.hostname.endsWith(".supabase.co") &&
-        url.pathname.includes("/storage/v1/object/public/sikatri/")),
+      url.pathname.startsWith("/uploads/"),
     handler: new CacheFirst({
       cacheName: "sikatri-assets",
       plugins: [

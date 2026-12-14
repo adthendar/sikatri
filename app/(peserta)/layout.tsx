@@ -1,3 +1,4 @@
+import { alasanTerkunci } from "@/lib/pengukuran-awal";
 import { persetujuanBerlaku } from "@/lib/persetujuan";
 import React from "react";
 import { getPesertaSession } from "@/lib/session";
@@ -10,5 +11,5 @@ export default async function PesertaLayout({
 }) {
   const session = await getPesertaSession();
   const pesertaId = session && persetujuanBerlaku(session) ? session.pesertaId : null;
-  return <PesertaShell key={pesertaId ?? "tamu"} pesertaId={pesertaId}>{children}</PesertaShell>;
+  return <PesertaShell kunci={pesertaId ? await alasanTerkunci(pesertaId) : null} key={pesertaId ?? "tamu"} pesertaId={pesertaId}>{children}</PesertaShell>;
 }

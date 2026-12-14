@@ -20,8 +20,6 @@
     "@mediapipe/tasks-vision": "latest",
     "@prisma/client": "6.19.3",
     "@serwist/next": "latest",
-    "@supabase/ssr": "latest",
-    "@supabase/supabase-js": "latest",
     "bcryptjs": "latest",
     "idb-keyval": "latest",
     "jose": "latest",

@@ -4,9 +4,10 @@ import { cookies } from "next/headers";
 import type { NextResponse } from "next/server";
 
 export const PESERTA_COOKIE_NAME = "sal_sesi";
-export const opsiCookieInstruktur = {
+export const INSTRUKTUR_COOKIE_NAME = "sal_instruktur";
+const opsiCookie = {
   httpOnly: true,
-  secure: process.env.NODE_ENV === "production",
+  secure: process.env.NODE_ENV === "production" && process.env.COOKIE_SECURE !== "false",
   sameSite: "lax",
 } as const;
 
@@ -80,9 +81,7 @@ export async function setPesertaSessionCookie(
 ): Promise<void> {
   const token = await signPesertaToken(payload);
   response.cookies.set(PESERTA_COOKIE_NAME, token, {
-    httpOnly: true,
-    secure: process.env.NODE_ENV === "production",
-    sameSite: "lax",
+    ...opsiCookie,
     path: "/",
     maxAge: SESSION_DURATION_SECONDS,
   });
@@ -91,9 +90,7 @@ export async function setPesertaSessionCookie(
 /** Menghapus cookie sesi peserta */
 export function clearPesertaSessionCookie(response: NextResponse): void {
   response.cookies.set(PESERTA_COOKIE_NAME, "", {
-    httpOnly: true,
-    secure: process.env.NODE_ENV === "production",
-    sameSite: "lax",
+    ...opsiCookie,
     path: "/",
     maxAge: 0,
   });
@@ -104,4 +101,35 @@ export async function getPesertaSession(): Promise<PesertaSessionPayload | null>
   const cookieStore = await cookies();
   const token = cookieStore.get(PESERTA_COOKIE_NAME)?.value;
   return verifyPesertaToken(token);
+}
+
+const INSTRUKTUR_SECONDS = 8 * 60 * 60;
+
+export async function setInstrukturSessionCookie(response: NextResponse, id: string) {
+  const token = await new SignJWT({})
+    .setProtectedHeader({ alg: "HS256" })
+    .setAudience("instruktur")
+    .setSubject(id)
+    .setIssuedAt()
+    .setExpirationTime(`${INSTRUKTUR_SECONDS}s`)
+    .sign(getSessionSecretKey());
+  response.cookies.set(INSTRUKTUR_COOKIE_NAME, token, {
+    ...opsiCookie, path: "/", maxAge: INSTRUKTUR_SECONDS,
+  });
+}
+
+export async function verifyInstrukturToken(token?: string) {
+  if (!token) return null;
+  try {
+    const { payload } = await jwtVerify(token, getSessionSecretKey(), {
+      audience: "instruktur", algorithms: ["HS256"], requiredClaims: ["exp", "sub"],
+    });
+    return typeof payload.sub === "string" ? payload.sub : null;
+  } catch {
+    return null;
+  }
+}
+
+export function clearInstrukturSessionCookie(response: NextResponse) {
+  response.cookies.set(INSTRUKTUR_COOKIE_NAME, "", { ...opsiCookie, path: "/", maxAge: 0 });
 }

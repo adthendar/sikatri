@@ -60,8 +60,11 @@ test("draf privat, konflik revisi, riwayat materi dan pin instrumen sebelum terb
     assert.deepEqual((await prisma.tautanTes.findUniqueOrThrow({ where: { id: bank.id } })).soalJson, [soal]);
     await terbitkanDraf(tes, drafTes.revisi, pengajar.id);
     const angkatanBaru = await kelas("Kelas baru");
-    const [lamaPublik] = await daftarTesUntukPeserta(lama.id);
-    const [baruPublik] = await daftarTesUntukPeserta(angkatanBaru.id);
+    const akun = (angkatanId: string) => prisma.peserta.create({
+      data: { angkatanId, kodePeserta: randomUUID(), kodeAksesHash: "fixture" },
+    });
+    const [lamaPublik] = await daftarTesUntukPeserta(lama.id, (await akun(lama.id)).id);
+    const [baruPublik] = await daftarTesUntukPeserta(angkatanBaru.id, (await akun(angkatanBaru.id)).id);
     assert.equal(JSON.stringify(baruPublik).includes("kunciIndex"), false);
     const [instrumenLama, instrumenBaru] = await Promise.all(
       [lamaPublik, baruPublik].map(({ id }) => prisma.instrumenTesAngkatan.findUniqueOrThrow({ where: { id } })),

@@ -8,7 +8,7 @@ type Kelas = { angkatan: { id: string; nama: string }; pesertaBaru: Akses[] };
 type Konten = {
   materi: { id: string }[];
   langkah: { id: string }[];
-  tautanTes: { id: string; jenis: string }[];
+  tautanTes: { id: string; jenis: string; form: "A" | "B" | null }[];
   progres: {
     materi: { materiId: string; selesai: boolean }[];
     langkah: { langkahId: string }[];
@@ -72,6 +72,28 @@ async function konten(page: Page, id: string): Promise<Konten> {
   return data;
 }
 
+async function lengkapiPengukuran(page: Page, hanyaAngket = false) {
+  const sesi = (await page.context().cookies()).find(({ name }) => name === "sal_sesi");
+  const { pesertaId } = JSON.parse(Buffer.from(sesi!.value.split(".")[1], "base64url").toString());
+  const { tautanTes } = await konten(page, pesertaId);
+  const isian: Record<string, Record<string, number>> = {
+    ANGKET_LITERASI_DIGITAL: { literasi: 4 },
+    ANGKET_EFIKASI_DIRI: { efikasi: 4 },
+  };
+  if (!hanyaAngket) {
+    isian.PRETEST = tautanTes.find(t => t.jenis === "PRETEST")?.form === "B"
+      ? { aplikasi: 0 } : { warna: 0, zona: 0 };
+  }
+  for (const [jenis, jawaban] of Object.entries(isian)) {
+    const instrumenId = tautanTes.find((tes) => tes.jenis === jenis)?.id;
+    const hasil = await page.request.post("/api/progres/tes", {
+      headers: { [HEADER_PESERTA]: pesertaId },
+      data: { jenis, instrumenId, jawaban },
+    });
+    expect(hasil.ok(), await hasil.text()).toBeTruthy();
+  }
+}
+
 async function kameraSintetis(page: Page) {
   await page.addInitScript(() => {
     navigator.mediaDevices.getUserMedia = async () => {
@@ -116,13 +138,19 @@ function barisCsv(csv: string, kode: string) {
   return Object.fromEntries(header.split(",").map((kolom, i) => [kolom, peserta?.split(",")[i]]));
 }
 
+const tanpaWaktuEkspor = (csv: string, kode: string) => {
+  const data = barisCsv(csv, kode);
+  delete data.jendela_akhir;
+  return data;
+};
+
 test("kelas dari pembuatan akun sampai rapor, rubrik dan CSV penelitian", async ({ page, browser, baseURL }) => {
   const pengajar = await browser.newPage({ baseURL });
   await masukInstruktur(pengajar);
-  const cookieInstruktur = (await pengajar.context().cookies()).filter(({ name }) => name.startsWith("sb-"));
+  const cookieInstruktur = (await pengajar.context().cookies()).filter(({ name }) => name === "sal_instruktur");
   expect(cookieInstruktur.length).toBeGreaterThan(0);
   for (const cookie of cookieInstruktur) {
-    expect(cookie).toMatchObject({ secure: true, httpOnly: true, sameSite: "Lax" });
+    expect(cookie).toMatchObject({ secure: process.env.COOKIE_SECURE !== "false", httpOnly: true, sameSite: "Lax" });
   }
   await pengajar.goto("/instruktur/peserta");
   await pengajar.getByRole("button", { name: "Buat Angkatan Baru" }).click();
@@ -149,6 +177,18 @@ test("kelas dari pembuatan akun sampai rapor, rubrik dan CSV penelitian", async 
   await page.getByRole("button", { name: "Saya Setuju dan Lanjutkan" }).click();
   await page.waitForURL(/\/beranda$/);
   expect((await konten(page, id)).progres.tes).toHaveLength(0);
+  await expect(page.locator('a[href="/materi"], a[href="/ar"], a[href="/praktik"]')).toHaveCount(0);
+  await page.goto("/ar");
+  await expect(page).toHaveURL(/\/beranda$/);
+  for (const judul of ["Literasi Uji", "Efikasi Uji"]) {
+    await page.goto("/tes");
+    await page.getByText(judul, { exact: true }).locator("xpath=../../..").getByRole("button", { name: "Kerjakan Sekarang" }).click();
+    await page.getByText("4", { exact: true }).first().click();
+    const simpan = page.waitForResponse((r) => r.url().endsWith("/api/progres/tes") && r.request().postDataJSON()?.jawaban);
+    await page.getByRole("button", { name: "Simpan Jawaban Angket" }).click();
+    expect((await simpan).ok()).toBeTruthy();
+  }
+  expect((await konten(page, id)).materi).toEqual([]);
   expect((await page.request.patch("/api/auth/profil", { headers, data: { namaPanggilan: NAMA_PESERTA_UJI } })).ok()).toBeTruthy();
 
   await page.goto("/tes");
@@ -188,6 +228,18 @@ test("kelas dari pembuatan akun sampai rapor, rubrik dan CSV penelitian", async 
     if (r.postData()) kirimanAr.push(r.postData()!);
   });
   await bukaAr(page);
+  await page.getByTestId("btn-auto-scan-kulit").click();
+  await expect(page.getByText(/Deteksi otomatis belum menemukan/)).toBeVisible();
+  await page.getByTestId("btn-scan-ulang-kulit").click();
+  await page.getByRole("button", { name: "Tap Jerawat" }).click();
+  await page.getByTestId("ar-camera-viewport").tap();
+  await page.getByLabel("Geser titik").selectOption({ index: 1 });
+  const kamera = page.getByTestId("ar-camera-viewport");
+  const bidang = await kamera.boundingBox();
+  expect(bidang?.height).toBeGreaterThan(44);
+  await kamera.tap({ position: { x: bidang!.width * 0.4, y: bidang!.height * 0.45 } });
+  await page.getByRole("button", { name: "Hapus Titik (1)" }).click();
+  await page.getByRole("button", { name: "Tap Jerawat: ON" }).click();
   for (let nomor = 1; nomor <= 8; nomor++) {
     await expect(page.getByTestId("nomor-tahap-sikatri")).toHaveText(nomor + "/8");
     await page.getByTestId("ar-camera-viewport").tap();
@@ -199,7 +251,9 @@ test("kelas dari pembuatan akun sampai rapor, rubrik dan CSV penelitian", async 
     res.request().method() === "PATCH" && res.request().postDataJSON()?.durasiDetik !== undefined);
   await page.getByRole("button", { name: "Kembali", exact: true }).click();
   expect((await arSelesai).ok()).toBeTruthy();
-  expect(kirimanAr.length).toBeGreaterThan(0);
+  for (const tipe of ["SCAN_ULANG", "TAMBAH_TITIK_MANUAL", "GESER_TITIK", "HAPUS_TITIK"]) {
+    expect(kirimanAr.join(" ")).toContain(tipe);
+  }
   expect(kirimanAr.join(" ")).not.toMatch(/data:image|imageBase64|"landmarks?"|"videoBlob"/i);
 
   await page.goto("/praktik");
@@ -215,8 +269,8 @@ test("kelas dari pembuatan akun sampai rapor, rubrik dan CSV penelitian", async 
 
   await pengajar.goto("/instruktur?angkatanId=" + angkatan.id);
   const baris = pengajar.getByRole("row").filter({ hasText: akun.kodePeserta });
-  await expect(baris.getByText("Praktik menunggu nilai")).toBeVisible();
-  await pengajar.getByRole("button", { name: "Menunggu Nilai Praktik" }).click();
+  await expect(baris.getByText("Menunggu umpan balik latihan")).toBeVisible();
+  await pengajar.getByRole("button", { name: "Menunggu Umpan Balik Latihan" }).click();
   await expect(baris).toBeVisible();
   await expect(pengajar.getByRole("row").filter({ hasText: belumDinilai.kodePeserta })).toHaveCount(0);
   await pengajar.getByRole("button", { name: "Semua", exact: true }).click();
@@ -227,7 +281,7 @@ test("kelas dari pembuatan akun sampai rapor, rubrik dan CSV penelitian", async 
   await expect(instrumenRapor.getByRole("listitem")).toHaveCount(2);
   await expect(instrumenRapor.getByText("ID instrumen " + preFinal.instrumenId)).toBeVisible();
   await expect(rapor.getByText(/Koreksi administratif memperbarui nilai akhir/)).toBeVisible();
-  const rubrik = rapor.getByRole("region", { name: "Praktik pada model" });
+  const rubrik = rapor.getByRole("region", { name: "Umpan balik latihan praktik" });
   await rubrik.getByText("Isi rubrik praktik", { exact: true }).click();
   const skor = rubrik.locator("select");
   await expect(skor).toHaveCount(6);
@@ -257,13 +311,17 @@ test("kelas dari pembuatan akun sampai rapor, rubrik dan CSV penelitian", async 
     akun.kodePeserta).nilai_pretest).toBe("60");
 
   await pengajar.goto("/instruktur/peserta");
+  await pengajar.locator("#filterAngkatan").selectOption(angkatan.id);
   const sebelumBatal = await (await pengajar.request.get("/instruktur/ekspor?angkatanId=" + angkatan.id)).text();
   await pengajar.getByRole("button", { name: "Reset Angkatan" }).click();
   const dialogHapus = pengajar.getByRole("dialog", { name: "Konfirmasi reset angkatan" });
   await expect(dialogHapus.getByText(nama, { exact: true })).toBeVisible();
   await expect(dialogHapus.getByText(/jawaban dan nilai tes/)).toBeVisible();
   await dialogHapus.getByRole("button", { name: "Batal" }).click();
-  expect(await (await pengajar.request.get("/instruktur/ekspor?angkatanId=" + angkatan.id)).text()).toBe(sebelumBatal);
+  const sesudahBatal = await (await pengajar.request.get("/instruktur/ekspor?angkatanId=" + angkatan.id)).text();
+  for (const { kodePeserta } of pesertaBaru) {
+    expect(tanpaWaktuEkspor(sesudahBatal, kodePeserta)).toEqual(tanpaWaktuEkspor(sebelumBatal, kodePeserta));
+  }
   await pengajar.close();
 });
 
@@ -311,11 +369,13 @@ test("hapus log angkatan hanya menghapus hasil belajar kelas terpilih", async ({
     expect(instrumenId).toBeDefined();
     const hasil = await halaman.request.post("/api/progres/tes", {
       headers: { [HEADER_PESERTA]: id },
-      data: { jenis: "PRETEST", selesai: true, instrumenId, jawaban: { warna: 0, zona: 0 } },
+      data: { jenis: "PRETEST", selesai: true, instrumenId,
+        jawaban: data.tautanTes.find(t => t.jenis === "PRETEST")?.form === "B" ? { aplikasi: 0 } : { warna: 0, zona: 0 } },
     });
     expect(hasil.ok()).toBeTruthy();
     expect((await hasil.json()).status.nilai).toBe(100);
-    return data;
+    await lengkapiPengukuran(halaman, true);
+    return konten(halaman, id);
   };
   const { materi, langkah, tautanTes } = await kirimPretest(page, pesertaId);
   await kirimPretest(pesertaLain, pesertaLainId);
@@ -350,7 +410,9 @@ test("hapus log angkatan hanya menghapus hasil belajar kelas terpilih", async ({
     data: { action: "hapus_log_angkatan", angkatanId: kelas.angkatan.id },
   });
   expect(ditolak.status()).toBe(404);
-  expect(await ekspor(pemilik, kelas.angkatan.id)).toBe(sebelum);
+  // Tanpa posttest, waktu ekspor selalu menjadi akhir jendela.
+  expect(tanpaWaktuEkspor(await ekspor(pemilik, kelas.angkatan.id), akun.kodePeserta))
+    .toEqual(tanpaWaktuEkspor(sebelum, akun.kodePeserta));
 
   await pemilik.goto("/instruktur/peserta");
   await pemilik.locator("#filterAngkatan").selectOption(kelas.angkatan.id);
@@ -364,14 +426,15 @@ test("hapus log angkatan hanya menghapus hasil belajar kelas terpilih", async ({
   expect(respons.ok()).toBeTruthy();
   expect(await respons.json()).toMatchObject({
     angkatan: kelas.angkatan.nama,
-    deleted: { eventAR: 1, sesiAR: 1, progresMateri: 1, progresLangkah: 1, statusTes: 1, penilaianPraktik: 1 },
+    deleted: { eventAR: 1, sesiAR: 1, progresMateri: 1, progresLangkah: 1, statusTes: 3, penilaianPraktik: 1 },
   });
   await expect(dialog).toHaveCount(0);
 
   expect(barisCsv(await ekspor(pemilik, kelas.angkatan.id), akun.kodePeserta)).toMatchObject({
     nilai_pretest: "", nilai_praktik: "", jumlah_sesi_ar: "0", langkah_selesai: "0",
   });
-  expect(await ekspor(pengajarLain, kelasLain.angkatan.id)).toBe(csvLain);
+  expect(tanpaWaktuEkspor(await ekspor(pengajarLain, kelasLain.angkatan.id), akunLain.kodePeserta))
+    .toEqual(tanpaWaktuEkspor(csvLain, akunLain.kodePeserta));
 
   await page.goto("/materi");
   await expect(page.getByText("Sudah dibuka", { exact: true })).toHaveCount(0);
@@ -405,7 +468,7 @@ test("pengajar dapat meninjau revisi rubrik dan memulihkan isian setelah konflik
   expect(penugasan.ok()).toBeTruthy();
   await pengajar.goto("/instruktur?angkatanId=" + kelas.angkatan.id);
   await pengajar.getByRole("row").filter({ hasText: akun.kodePeserta }).getByRole("button", { name: "Rapor" }).click();
-  const rubrik = pengajar.getByRole("region", { name: "Praktik pada model" });
+  const rubrik = pengajar.getByRole("region", { name: "Umpan balik latihan praktik" });
   await rubrik.getByText("Isi rubrik praktik", { exact: true }).click();
   const indikator = rubrik.locator("select");
   await expect(indikator).toHaveCount(6);
@@ -491,7 +554,10 @@ test("peserta susulan masuk ke angkatan yang sama tanpa mengubah hasil lama", as
   await page.waitForURL(/\/beranda$/);
   const idSusulan = await idPeserta(pemilik, kelas.angkatan.id, akunSusulan.kodePeserta);
   const kontenSusulan = await konten(page, idSusulan);
-  expect(kontenSusulan.tautanTes).toEqual(instrumen);
+  for (const tes of instrumen) {
+    const fase = tes.jenis === "PRETEST" ? "POSTTEST" : tes.jenis === "POSTTEST" ? "PRETEST" : tes.jenis;
+    expect(kontenSusulan.tautanTes.find(t => t.jenis === fase)).toMatchObject({ id: tes.id, form: tes.form });
+  }
   expect(kontenSusulan.progres.tes).toEqual([]);
   expect(kontenSusulan.progres.materi).toEqual([]);
   expect(kontenSusulan.progres.langkah).toEqual([]);
@@ -550,7 +616,8 @@ test("reset siswa hanya menghapus progres akun terpilih tanpa mengganti kode", a
     const instrumenId = tautanTes.find(({ jenis }) => jenis === "PRETEST")?.id;
     const hasil = await tab.request.post("/api/progres/tes", {
       headers: { [HEADER_PESERTA]: pesertaId },
-      data: { jenis: "PRETEST", selesai: true, instrumenId, jawaban: { warna: 0, zona: 0 } },
+      data: { jenis: "PRETEST", selesai: true, instrumenId,
+        jawaban: tautanTes.find(t => t.jenis === "PRETEST")?.form === "B" ? { aplikasi: 0 } : { warna: 0, zona: 0 } },
     });
     expect(hasil.ok()).toBeTruthy();
   }
@@ -621,6 +688,7 @@ test("latihan korektor dan perbandingan hasil terhubung ke tahap AR dan praktik"
 
   await kameraSintetis(page);
   await masukPeserta(page, akun);
+  await lengkapiPengukuran(page);
   const { materi: [, babKorektor, babAkhir] } = await konten(page, pesertaId);
   await page.goto("/materi/" + babKorektor.id);
   const latihan = page.getByRole("region", { name: "Latihan memilih korektor" });
@@ -729,6 +797,7 @@ test("MediaPipe mendeteksi wajah dari bingkai kamera tanpa mode simulasi", async
     };
   });
   await masukPeserta(page, akun);
+  await lengkapiPengukuran(page);
   await page.goto("/ar");
   const muatModel = page.waitForResponse((res) =>
     new URL(res.url()).pathname === "/models/face_landmarker.task" && res.ok(),
@@ -755,6 +824,7 @@ test("foto AR mengikuti bingkai pratinjau HP pada kedua mode cermin", async ({ p
   await masukInstruktur(pengajar);
   const kelas = await buatKelas(pengajar, 1);
   await masukPeserta(page, kelas.pesertaBaru[0]);
+  await lengkapiPengukuran(page);
   await kameraSintetis(page);
   for (const cermin of [true, false]) {
     await page.setViewportSize({ width: cermin ? 360 : 390, height: 800 });
@@ -790,6 +860,7 @@ test("satu perangkat memisahkan foto dan antrean dua akun saat koneksi putus", a
   const idA = await idPeserta(pengajar, kelas.angkatan.id, akunA.kodePeserta);
   const idB = await idPeserta(pengajar, kelas.angkatan.id, akunB.kodePeserta);
   await masukPeserta(page, akunA);
+  await lengkapiPengukuran(page);
   await kameraSintetis(page);
   await bukaAr(page);
   await page.getByRole("button", { name: /Ambil Foto/ }).first().click();
@@ -812,6 +883,7 @@ test("satu perangkat memisahkan foto dan antrean dua akun saat koneksi putus", a
   const perangkat = await context.newPage();
   const checklist = perangkat.getByRole("checkbox", { name: "Sudah saya lakukan" }).first();
   await masukPeserta(perangkat, akunB);
+  await lengkapiPengukuran(perangkat);
   await perangkat.goto("/galeri");
   await expect(perangkat.locator('img[src^="data:image/"]')).toHaveCount(0);
   await perangkat.goto("/praktik");
@@ -906,7 +978,7 @@ test("manifest PWA terbaca dan halaman awal pulih setelah koneksi kembali", asyn
   const { url, errors, manifest } = await cdp.send("Page.getAppManifest");
   expect(new URL(url).pathname).toBe("/manifest.webmanifest");
   expect(errors).toEqual([]);
-  expect(new URL(manifest.startUrl).pathname).toBe("/beranda");
+  expect(new URL(manifest.startUrl ?? "", url).pathname).toBe("/beranda");
   expect(manifest.display).toBe("kStandalone");
   await cdp.detach();
 
@@ -928,6 +1000,7 @@ test("kamera ditolak dan service worker produksi aktif", async ({ page, browser,
   await masukInstruktur(pengajar);
   const kelas = await buatKelas(pengajar, 1);
   await masukPeserta(page, kelas.pesertaBaru[0]);
+  await lengkapiPengukuran(page);
   await page.addInitScript(() => {
     navigator.mediaDevices.getUserMedia = async () => { throw new DOMException("Ditolak", "NotAllowedError"); };
   });
@@ -942,7 +1015,7 @@ test("kamera ditolak dan service worker produksi aktif", async ({ page, browser,
   const id = await idPeserta(pengajar, kelas.angkatan.id, kelas.pesertaBaru[0].kodePeserta);
   const csv = await (await pengajar.request.get("/instruktur/ekspor?angkatanId=" + kelas.angkatan.id)).text();
   expect(barisCsv(csv, kelas.pesertaBaru[0].kodePeserta).jumlah_sesi_ar).toBe("0");
-  expect((await konten(page, id)).progres.tes).toHaveLength(0);
+  expect((await konten(page, id)).progres.tes).toHaveLength(3);
 
   await context.setOffline(true);
   await page.goto("/galeri", { waitUntil: "domcontentloaded" });
@@ -1027,6 +1100,7 @@ test("modul tambahan memakai contoh yang dipilih instruktur", async ({ page, bro
 
   const kelas = await buatKelas(pengajar, 1);
   await masukPeserta(page, kelas.pesertaBaru[0]);
+  await lengkapiPengukuran(page);
   await page.goto("/materi");
   await page.getByRole("button", { name: "Pratinjau Modul " + item.urutan, exact: true }).click();
   await expect(page.getByRole("heading", { name: judul, exact: true })).toBeVisible();
@@ -1065,7 +1139,7 @@ test("alur mobile mengarahkan peserta dari pretest ke materi dan galeri", async 
   expect(htmlBeranda).not.toContain("Unit Rias Kelas Lain");
 
   const langkah = page.getByRole("region", { name: "Langkah berikutnya" });
-  const pretest = langkah.getByRole("link", { name: "Kerjakan pretest" });
+  const pretest = langkah.getByRole("link", { name: "Buka Tes" });
   await expect(pretest).toBeVisible();
   const ukuran = await pretest.boundingBox();
   expect(ukuran?.height).toBeGreaterThanOrEqual(44);
@@ -1074,6 +1148,7 @@ test("alur mobile mengarahkan peserta dari pretest ke materi dan galeri", async 
   await expect(page).toHaveURL(/\/tes$/);
 
   const pesertaId = await idPeserta(pengajar, kelas.angkatan.id, akun.kodePeserta);
+  await lengkapiPengukuran(page, true);
   const instrumen = (await konten(page, pesertaId)).tautanTes.find(({ jenis }) => jenis === "PRETEST");
   expect(instrumen).toBeDefined();
   expect((await page.request.post("/api/progres/tes", {
@@ -1122,6 +1197,7 @@ test("tautan belajar punya satu fokus dan sasaran sentuh 44 piksel", async ({ pa
   await masukInstruktur(pengajar);
   const kelas = await buatKelas(pengajar, 1);
   await masukPeserta(page, kelas.pesertaBaru[0]);
+  await lengkapiPengukuran(page);
 
   async function periksaUkuran(tautan: ReturnType<Page["getByRole"]>) {
     const ukuran = await tautan.boundingBox();
@@ -1163,6 +1239,8 @@ test("warna tema punya kontras terbaca dan fokus Studio AR terlihat", async ({ p
   await masukInstruktur(pengajar);
   const kelas = await buatKelas(pengajar, 1);
   await masukPeserta(page, kelas.pesertaBaru[0]);
+  await lengkapiPengukuran(page);
+  await page.reload();
   const pasangan = [
     ["utama", "permukaan"], ["utama", "utama-muda"], ["teks", "latar"], ["teks-redup", "latar"],
     ["sukses", "sukses-muda"], ["peringatan", "peringatan-muda"], ["bahaya", "permukaan"],
@@ -1247,6 +1325,7 @@ test("sesi AR langsung tercatat ketika peserta kembali sebelum respons pembukaan
   const [akun] = kelas.pesertaBaru;
   const id = await idPeserta(pengajar, kelas.angkatan.id, akun.kodePeserta);
   await masukPeserta(page, akun);
+  await lengkapiPengukuran(page);
   await kameraSintetis(page);
 
   let lepas = () => {};
@@ -1311,7 +1390,7 @@ test("ringkasan membuka jadwal aktif dan ekspor mengikuti angkatan yang dipilih"
   }
 
   await kirimTes(0, "PRETEST", { warna: 0, zona: 0 });
-  await kirimTes(1, "POSTTEST", { aplikasi: 0 });
+  await kirimTes(1, "POSTTEST", { warna: 0, zona: 0 });
   const awal = await analitikAktif();
   expect(awal.ringkasanKelas).toMatchObject({
     totalPeserta: 2, pesertaSelesaiPosttest: 1, rataPretest: 100, rataPosttest: 100, rataGain: null,

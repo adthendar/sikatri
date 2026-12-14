@@ -1,5 +1,7 @@
 "use client";
 
+import { useRouter } from "next/navigation";
+
 import { kepalaPermintaanPeserta } from "@/lib/cakupan-peserta";
 import { usePesertaId } from "@/components/ui/CakupanPeserta";
 
@@ -85,7 +87,7 @@ const META_TES: Record<
 const SKALA_LIKERT = [
   { nilai: 1, label: "Sangat Tidak Setuju", singkat: "STS" },
   { nilai: 2, label: "Tidak Setuju", singkat: "TS" },
-  { nilai: 3, label: "Netral", singkat: "N" },
+  { nilai: 3, label: "Ragu-ragu", singkat: "RR" },
   { nilai: 4, label: "Setuju", singkat: "S" },
   { nilai: 5, label: "Sangat Setuju", singkat: "SS" },
 ] as const;
@@ -113,6 +115,7 @@ export function TesClient({
   const pesertaId = usePesertaId();
   const { showToast } = useToast();
   const [dibukaJenis, setDibukaJenis] = useState<string[]>(() => statusAwal.map((status) => status.jenis));
+  const router = useRouter();
   const [statusMap, setStatusMap] = useState<Record<string, StatusTesServer>>(
     () => Object.fromEntries(statusAwal.map((status) => [status.jenis, status]))
   );
@@ -232,6 +235,7 @@ export function TesClient({
         return;
       }
 
+      if (statusBaru.selesaiAt) router.refresh();
       setStatusMap((prev) => ({ ...prev, [aktifTes.jenis]: statusBaru }));
       setUlangAngket(false);
       setJawaban(statusBaru.jawabanJson ?? {});
@@ -504,7 +508,7 @@ export function TesClient({
             aria-hidden="true"
           />
           <p className="leading-relaxed">
-            Kerjakan Pretest dan angket sebelum mempelajari materi, lalu
+            Selesaikan kedua angket dan pretest untuk membuka materi, Studio AR, dan praktik. Lalu
             kerjakan Posttest setelah menyelesaikan praktik rias sikatri.
           </p>
         </div>

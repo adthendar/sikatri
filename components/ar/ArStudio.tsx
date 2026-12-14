@@ -101,6 +101,10 @@ type TipeEventLog =
   | "GANTI_JANGKAR"
   | "ATUR_SLIDER"
   | "AMBIL_FOTO"
+  | "TAMBAH_TITIK_MANUAL"
+  | "GESER_TITIK"
+  | "HAPUS_TITIK"
+  | "SCAN_ULANG"
   | "WAJAH_HILANG";
 
 interface ItemEventAR {
@@ -251,6 +255,7 @@ function ArStudioInner({
   const [modeTapJerawat, setModeTapJerawat] = useState<boolean>(false);
   const [tipeTapManual, setTipeTapManual] =
     useState<TipeKelainanKulit>("kemerahan");
+  const [geserId, setGeserId] = useState("");
   const [autoScanKulit, setAutoScanKulit] = useState<boolean>(false);
   const [hasilAutoScan, setHasilAutoScan] =
     useState<HasilAutoScanKulit | null>(null);
@@ -770,19 +775,18 @@ function ArStudioInner({
         video: videoRef.current,
         landmarks: lm,
         cermin: pengaturanRef.current.cermin,
-        modeSintetis: simulasiWajah,
       });
       setHasilAutoScan(hasil);
       setTitikJerawatKustom((prev) =>
         gabungkanHasilScanDanManual(hasil.titik, prev)
       );
-      if (tampilkanToast) {
+      if (tampilkanToast && hasil.titik.length) {
         tampilkanNotifikasi(
           `Auto-Scan: ${hasil.jumlahKemerahan} titik merah & ${hasil.jumlahGelap} area gelap terdeteksi`
         );
       }
     },
-    [simulasiWajah, tampilkanNotifikasi, videoRef]
+    [tampilkanNotifikasi, videoRef]
   );
 
   // Handler toggle Auto-Scan Kulit ON / OFF
@@ -896,7 +900,6 @@ function ArStudioInner({
                 video,
                 landmarks,
                 cermin: pengaturanRef.current.cermin,
-                modeSintetis: simulasiWajah,
               });
               setHasilAutoScan(hasilAwal);
               setTitikJerawatKustom((prev) =>
@@ -1000,7 +1003,8 @@ function ArStudioInner({
   const handleTapViewportKamera = (
     e: React.MouseEvent<HTMLDivElement, MouseEvent>
   ) => {
-    if (modeTapJerawat) {
+    const dipindah = titikJerawatKustom.find((t) => t.id === geserId);
+    if (modeTapJerawat || dipindah) {
       const canvas = canvasRef.current;
       const acuanLandmarks = landmarksTerakhirRef.current;
       if (!canvas || !acuanLandmarks) {
@@ -1018,6 +1022,13 @@ function ArStudioInner({
         landmarks: acuanLandmarks,
         cermin,
       });
+      if (dipindah) {
+        setTitikJerawatKustom((prev) => prev.map((t) => t.id === geserId ? { ...t, ...hasil } : t));
+        tambahEventLog("GESER_TITIK", { data: { sumber: dipindah.sumber ?? "manual" } });
+        setGeserId("");
+        return;
+      }
+      tambahEventLog("TAMBAH_TITIK_MANUAL", { data: { sumber: "manual" } });
       const titikBaru: TitikJerawatKustom = {
         id: `tap-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
         indeksLandmark: hasil.indeksLandmark,
@@ -1713,6 +1724,13 @@ function ArStudioInner({
             </p>
           )}
 
+          {autoScanKulit && hasilAutoScan?.titik.length === 0 && (
+            <p role="status" className="bg-black px-3 py-1 text-center text-xs text-white">
+              {hasilAutoScan.alasan === "VIDEO_BELUM_SIAP"
+                ? "Kamera belum siap. Tunggu sebentar lalu coba lagi."
+                : "Deteksi otomatis belum menemukan titik yang jelas. Coba cahaya lebih merata atau gunakan Tap Jerawat pada tahap 1 atau 3."}
+            </p>
+          )}
           {/* Area Sentuh Kamera (Tap-to-Advance atau Tap-to-Place Acne Spot) */}
           <div
             onClick={handleTapViewportKamera}
@@ -1817,7 +1835,7 @@ function ArStudioInner({
             )}
           </div>
           <div
-            className="flex shrink-0 flex-wrap items-center gap-1.5 border-t border-white/10 bg-[#15121B] px-3 py-1.5"
+            className="flex max-h-28 shrink-0 flex-wrap items-center gap-1.5 overflow-y-auto border-t border-white/10 bg-[#15121B] px-3 py-1.5 md:max-h-none"
           >
             <button
               type="button"
@@ -1868,7 +1886,10 @@ function ArStudioInner({
               <button
                 type="button"
                 data-testid="btn-scan-ulang-kulit"
-                onClick={() => handleScanUlangKulit(true)}
+                onClick={() => {
+                  tambahEventLog("SCAN_ULANG");
+                  handleScanUlangKulit(true);
+                }}
                 className="inline-flex min-h-[44px] items-center gap-1 rounded-lg bg-[#18151E]/90 border border-sky-400/40 px-2.5 py-1.5 text-xs font-semibold text-sky-200 hover:bg-sky-950/60 cursor-pointer"
               >
                 <RefreshCw className="h-3 w-3" aria-hidden="true" />
@@ -1919,9 +1940,23 @@ function ArStudioInner({
             )}
 
             {titikJerawatKustom.length > 0 && (
+              <select aria-label="Geser titik" value={geserId} className="min-h-11 max-w-40 rounded-lg bg-black text-xs text-white"
+                onChange={(e) => {
+                  setGeserId(e.target.value);
+                  if (e.target.value) tampilkanNotifikasi("Ketuk posisi baru pada wajah.");
+                }}>
+                <option value="">Geser titik</option>
+                {titikJerawatKustom.map((t, i) => <option key={t.id} value={t.id}>{i + 1}. {t.label}</option>)}
+              </select>
+            )}
+            {titikJerawatKustom.length > 0 && (
               <button
                 type="button"
                 onClick={() => {
+                  for (const t of titikJerawatKustom) {
+                    tambahEventLog("HAPUS_TITIK", { data: { sumber: t.sumber ?? "manual" } });
+                  }
+                  setGeserId("");
                   setTitikJerawatKustom([]);
                   setHasilAutoScan(null);
                   tampilkanNotifikasi("Titik kelainan kulit dihapus");

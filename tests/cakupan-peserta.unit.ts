@@ -1,3 +1,4 @@
+import { KEY_ANTRIAN_AR_UTAMA, sinkronkanSemuaAntrianOffline } from "../lib/antrian-log";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { HEADER_PESERTA, kunciPenyimpananPeserta, permintaanSesuaiPeserta, rutePesertaPribadi } from "../lib/cakupan-peserta";
@@ -31,10 +32,14 @@ test("antrean dan progres peserta tetap terpisah ketika akun perangkat berganti"
     assert.deepEqual(bacaTesMenungguSinkron("peserta-a"), ["PRETEST"]);
     assert.deepEqual(bacaTesMenungguSinkron("peserta-b"), []);
 
+    let terkunci = false;
     let sesiAktif = "peserta-b";
     const fetchMock = t.mock.method(globalThis, "fetch", async (url: string, init?: RequestInit) => {
       const request = new Request("https://sikatri.test" + url, init);
       assert.equal(request.headers.get(HEADER_PESERTA), "peserta-a");
+      if (terkunci && url === "/api/progres/materi" && request.method === "GET") {
+        return new Response(null, { status: 403 });
+      }
       return new Response(null, { status: permintaanSesuaiPeserta(request, sesiAktif) ? 204 : 409 });
     });
     browser.onLine = true;
@@ -66,6 +71,15 @@ test("antrean dan progres peserta tetap terpisah ketika akun perangkat berganti"
     assert.deepEqual(gabungProgresLokal("peserta-b", dariServer), dariServer);
     assert.deepEqual(gabungProgresLokal("peserta-a", { tesJenis: [] }).langkahIds, ["langkah-baru"]);
 
+    const keyAR = kunciPenyimpananPeserta("peserta-a", KEY_ANTRIAN_AR_UTAMA);
+    localStorage.set(keyAR, JSON.stringify([{ durasiDetik: 20 }]));
+    browser.onLine = true;
+    terkunci = true;
+    assert.equal(await sinkronkanSemuaAntrianOffline("peserta-a"), 1);
+    assert.deepEqual(fetchMock.mock.calls.slice(2).map(({ arguments: [url] }) => url),
+      ["/api/progres/materi", "/api/progres/tes"]);
+    assert.equal(localStorage.get(keyAR), JSON.stringify([{ durasiDetik: 20 }]));
+    assert.deepEqual(gabungProgresLokal("peserta-a", dariServer).materiIds, ["materi-baru"]);
   } finally {
     if (propertiWindow) Object.defineProperty(globalThis, "window", propertiWindow);
     else Reflect.deleteProperty(globalThis, "window");

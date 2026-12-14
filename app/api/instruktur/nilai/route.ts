@@ -3,7 +3,7 @@ import { z } from "zod";
 import { angkatanInstruktur } from "@/lib/akses-instruktur";
 import { prisma } from "@/lib/prisma";
 import { koreksiNilaiTes, pilihRiwayatKoreksi } from "@/lib/koreksi-nilai";
-import { getInstrukturSession } from "@/lib/supabase-server";
+import { getInstrukturSession } from "@/lib/instruktur-server";
 
 const koreksiSchema = z.object({
   pesertaId: z.uuid(),

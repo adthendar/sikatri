@@ -3,7 +3,7 @@ import { redirect } from "next/navigation";
 import { persetujuanBerlaku } from "@/lib/persetujuan";
 import { prisma } from "@/lib/prisma";
 import { angkatanInstruktur } from "@/lib/akses-instruktur";
-import { getInstrukturSession } from "@/lib/supabase-server";
+import { getInstrukturSession } from "@/lib/instruktur-server";
 import { InstrukturShell } from "../_components/InstrukturShell";
 import { PesertaClient } from "./PesertaClient";
 
@@ -48,6 +48,8 @@ export default async function InstrukturPesertaPage() {
     jumlahPeserta: a._count.peserta,
     bisaAturPengajar: a.instrukturId === session.instruktur.id,
     demo: a.demo,
+    jenisAngkatan: a.jenisAngkatan,
+    jadwalKelas: a.jadwalKelas,
     pengajar: a.pengajar.map(({ instruktur }) => instruktur),
   }));
 

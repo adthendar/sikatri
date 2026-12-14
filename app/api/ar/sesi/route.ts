@@ -1,3 +1,4 @@
+import { penolakanBelajar } from "@/lib/pengukuran-awal";
 import { persetujuanBerlaku } from "@/lib/persetujuan";
 import { randomUUID } from "node:crypto";
 import { NextResponse } from "next/server";
@@ -10,6 +11,8 @@ import { getPesertaSession } from "@/lib/session";
 const UUID_REGEX =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
+const sumberTitik = z.strictObject({ sumber: z.enum(["auto", "manual"]) });
+
 const eventItemSchema = z.object({
   idLokal: z.uuid().optional(),
   tipe: z.nativeEnum(TipeEventAR),
@@ -17,6 +20,11 @@ const eventItemSchema = z.object({
   sikatriId: z.string().nullable().optional(),
   jangkar: z.nativeEnum(Jangkar).nullable().optional(),
   data: z.record(z.string(), z.unknown()).nullable().optional(),
+}).refine(({ tipe, data }) => {
+  if (tipe === "SCAN_ULANG") return data == null;
+  if (tipe === "TAMBAH_TITIK_MANUAL") return sumberTitik.safeParse(data).success && data?.sumber === "manual";
+  if (tipe === "GESER_TITIK" || tipe === "HAPUS_TITIK") return sumberTitik.safeParse(data).success;
+  return true;
 });
 
 const mulaiSchema = z.object({
@@ -167,6 +175,8 @@ export async function POST(request: Request) {
     if (!persetujuanBerlaku(session)) {
       return NextResponse.json({ error: "Persetujuan peserta diperlukan." }, { status: 403 });
     }
+    const ditolak = await penolakanBelajar(session.pesertaId);
+    if (ditolak) return ditolak;
 
     const body = await parseJsonBody(request);
     const parsed = postUnionSchema.safeParse(body);
@@ -286,6 +296,8 @@ export async function PATCH(request: Request) {
     if (!persetujuanBerlaku(session)) {
       return NextResponse.json({ error: "Persetujuan peserta diperlukan." }, { status: 403 });
     }
+    const ditolak = await penolakanBelajar(session.pesertaId);
+    if (ditolak) return ditolak;
 
     const body = await parseJsonBody(request);
     const parsed = selesaiSchema.safeParse(body);

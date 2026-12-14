@@ -4,7 +4,7 @@ import { angkatanInstruktur } from "@/lib/akses-instruktur";
 import { simpanPenilaianPraktik } from "@/lib/penilaian-praktik";
 import { prisma } from "@/lib/prisma";
 import { indikatorPraktikSchema } from "@/lib/rubrik-praktik";
-import { getInstrukturSession } from "@/lib/supabase-server";
+import { getInstrukturSession } from "@/lib/instruktur-server";
 
 const rubrikSchema = z.object({
   pesertaId: z.uuid(),

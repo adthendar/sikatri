@@ -97,7 +97,8 @@ export function RubrikPraktik({ pesertaId, onTersimpan }: {
 
   return (
     <section className="space-y-3 rounded-xl border border-garis p-4" aria-labelledby="judul-rubrik">
-      <h3 id="judul-rubrik" className="font-semibold">Praktik pada model</h3>
+      <h3 id="judul-rubrik" className="font-semibold">Umpan balik latihan praktik</h3>
+      <p className="text-sm">Penilai eksternal mencatat nilai unjuk kerja penelitian secara terpisah.</p>
       {galatMuat ? (
         <p role="alert" className="text-sm text-bahaya">{galatMuat}</p>
       ) : penilaian === undefined ? (

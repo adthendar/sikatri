@@ -22,3 +22,6 @@ docs/mockup
 tmp
 *.log
 npm-debug.log*
+
+# Local uploads
+storage

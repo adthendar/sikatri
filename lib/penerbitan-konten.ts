@@ -71,7 +71,7 @@ export async function terbitkanDraf(target: Target, revisi: string, instrukturId
     if (draf?.revisi !== revisi) throw new GalatEditor("Draf sudah berubah. Muat ulang sebelum menerbitkan.", 409);
 
     // Serializes with cohort creation before reading or replacing the question bank.
-    if (target.jenis === "TES") await tx.$executeRaw`LOCK TABLE angkatan IN SHARE ROW EXCLUSIVE MODE`;
+    if (target.jenis === "TES") await tx.$queryRaw`SELECT id FROM angkatan ORDER BY id FOR UPDATE`;
 
     const konten = await bacaKonten(tx, target);
     const isi = validasiIsi(konten, draf.isi);

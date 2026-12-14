@@ -2,6 +2,7 @@
 
 import { useState, type FormEvent } from "react";
 import { Button } from "@/components/ui/Button";
+import { InformasiPenelitian } from "@/components/ui/InformasiPenelitian";
 import { Card } from "@/components/ui/Card";
 import { keluarPeserta, kepalaPermintaanPeserta } from "@/lib/cakupan-peserta";
 
@@ -64,7 +65,6 @@ export function PersetujuanClient({ pesertaId, versi, masaSimpan, kontak }: {
           <p>
             Sistem memakai kode peserta dan mencatat nama jika tersedia pada profil kelas, progres belajar,
             jawaban tes dan angket, serta nilai. Instruktur dapat menambahkan nilai dan catatan praktik.
-            Sesi AR mencatat waktu, durasi, jenis latihan, dan jumlah foto.
           </p>
         </section>
         <section>
@@ -75,20 +75,13 @@ export function PersetujuanClient({ pesertaId, versi, masaSimpan, kontak }: {
           </p>
         </section>
         <section>
-          <h2 className="font-bold">Kamera dan foto</h2>
-          <p>
-            Video dan pelacakan wajah diproses di perangkat ini. Foto hanya dibuat saat kamu memilih
-            Ambil Foto dan disimpan di Galeri pada perangkat. Kamu dapat menghapusnya dari Galeri.
-          </p>
+          <h2 className="font-bold">Penelitian dan privasi</h2>
+          <InformasiPenelitian kontak={kontak} />
+          <p>Kamu bisa menghapus foto dari Galeri.</p>
         </section>
         <section>
-          <h2 className="font-bold">Masa simpan dan permintaan penghapusan</h2>
+          <h2 className="font-bold">Masa simpan</h2>
           <p>{masaSimpan ?? "Tanyakan jadwal penyimpanan data kelas kepada instruktur."}</p>
-          {kontak ? (
-            <p>Untuk menanyakan atau meminta penghapusan data, hubungi {kontak}.</p>
-          ) : (
-            <p>Sampaikan pertanyaan atau permintaan penghapusan data kepada instruktur kelas.</p>
-          )}
         </section>
       </Card>
       <form onSubmit={simpan} className="space-y-4">

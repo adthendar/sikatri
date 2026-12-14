@@ -1,5 +1,8 @@
 "use client";
 
+import { KunciBelajar, tautanTerkunci } from "@/components/ui/CakupanPeserta";
+import { useContext } from "react";
+
 import { kepalaPermintaanPeserta } from "@/lib/cakupan-peserta";
 import { usePesertaId } from "@/components/ui/CakupanPeserta";
 
@@ -70,8 +73,8 @@ interface KontenResponse {
 export function BerandaClient({
   materiTersedia: materiTersediaAwal,
   totalLangkah,
-  kodeUnit: initialKodeUnit = "S.96KEC01.032.2",
-  judulUnit: initialJudulUnit = "Rias Wajah Sikatri (Korektif Kelainan Kulit Wajah)",
+  kodeUnit: initialKodeUnit = "S.96KEC01.081.2",
+  judulUnit: initialJudulUnit = "Merias Wajah Sikatri",
   namaPanggilanAwal,
 }: BerandaClientProps) {
   const pesertaId = usePesertaId();
@@ -151,6 +154,7 @@ export function BerandaClient({
   const checklistSelesai = totalLangkah > 0 && progres.langkahIds.length >= totalLangkah;
   const praktikSelesai = nilaiPraktik !== null;
 
+  const kunci = useContext(KunciBelajar);
   const tahapBelajar = [pretestSelesai, materiSelesai, arSelesai, praktikSelesai, posttestSelesai];
   const totalLangkahSelesai = tahapBelajar.filter(Boolean).length;
   const persenProgres = Math.round((totalLangkahSelesai / tahapBelajar.length) * 100);
@@ -190,7 +194,7 @@ export function BerandaClient({
       status: posttestSelesai ? "Selesai" : posttestTersedia ? "Belum" : "Belum tersedia",
     },
   ];
-  const langkahBerikutnya = daftarLangkah.find(({ perlu }) => perlu) ?? {
+  const langkahBerikutnya = kunci ? { href: "/tes", tindakan: "Buka Tes", keterangan: kunci } : daftarLangkah.find(({ perlu }) => perlu) ?? {
     href: "/tes", tindakan: "Lihat hasil belajar", keterangan: "Buka nilai tes dan lihat angket yang masih perlu diisi.",
   };
 
@@ -375,7 +379,12 @@ export function BerandaClient({
             <ol className="space-y-3">
               {daftarLangkah.map((langkah, indeks) => (
                 <li key={langkah.judul}>
-                  <Link href={langkah.href}
+                  {kunci && tautanTerkunci(langkah.href) ? (
+                    <div aria-disabled="true" className="rounded-xl border border-garis p-4 text-sm text-teks-redup">
+                      <strong>{langkah.judul} - Terkunci</strong>
+                      <p>{kunci}</p>
+                    </div>
+                  ) : <Link href={langkah.href}
                     className="grid min-h-11 grid-cols-[auto_minmax(0,1fr)] items-start gap-x-3 gap-y-2 rounded-xl border border-garis bg-permukaan p-3 hover:border-utama sm:grid-cols-[auto_minmax(0,1fr)_auto] sm:items-center sm:p-4">
                     <span aria-hidden="true" className={`row-span-2 flex h-9 w-9 items-center justify-center rounded-lg text-sm font-bold
                       ${langkah.selesai ? "bg-sukses-muda text-sukses" : "bg-latar text-teks-redup"} sm:row-span-1`}>
@@ -391,7 +400,7 @@ export function BerandaClient({
                       ${langkah.selesai ? "bg-sukses-muda text-sukses" : "bg-latar text-teks-redup"}`}>
                       {langkah.status}
                     </span>
-                  </Link>
+                  </Link>}
                 </li>
               ))}
             </ol>
@@ -399,6 +408,7 @@ export function BerandaClient({
 
           {/* Kolom Samping: Quick Launch AR 8 Tahap, Ringkasan Angket & PWA */}
           <aside className="space-y-4 lg:col-start-9 lg:col-span-4 lg:row-start-2">
+            {!kunci && <>
             <details className="overflow-hidden rounded-xl border border-garis bg-permukaan">
               <summary className="min-h-11 px-4 py-3 font-semibold text-teks">Contoh sebelum dan sesudah</summary>
               <Image src="/materi/before-after-bab3-final.jpg" alt="Wajah model sebelum koreksi di kiri dan hasil rias di kanan"
@@ -477,6 +487,7 @@ export function BerandaClient({
               </div>
             </Card>
 
+            </>}
             {/* Ringkasan Evaluasi & Angket */}
             <Card padding="md" className="space-y-3">
               <div className="flex items-center gap-2">

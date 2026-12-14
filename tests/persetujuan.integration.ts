@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { randomUUID } from "node:crypto";
+import { randomInt, randomUUID } from "node:crypto";
 import { test } from "node:test";
 import bcrypt from "bcryptjs";
 import { VERSI_PERSETUJUAN } from "../lib/persetujuan";
@@ -18,7 +18,7 @@ test("sesi mencatat aktivitas hanya setelah persetujuan aktif diberikan", async 
       data: { nama: "Instruktur Uji", email: randomUUID() + "@example.test", authUserId: randomUUID() },
     });
     const angkatan = await prisma.angkatan.create({
-      data: { nama: "Uji persetujuan", instrukturId: instruktur.id },
+      data: { nama: "Uji persetujuan", demo: true, instrukturId: instruktur.id },
     });
     const kodeAkses = "SIK050";
     const waktuLama = new Date("2026-01-01T00:00:00.000Z");
@@ -48,7 +48,7 @@ test("sesi mencatat aktivitas hanya setelah persetujuan aktif diberikan", async 
     }
 
     const sesiId = randomUUID();
-    const materi = await prisma.materi.create({ data: { urutan: 988, judul: "Materi uji persetujuan" } });
+    const materi = await prisma.materi.create({ data: { urutan: randomInt(1000, 500_000_000) * 4 + 3, judul: "Materi uji persetujuan" } });
     const logAR = { action: "mulai", idLokal: sesiId };
     for (const [path, body] of [
       ["/api/ar/sesi", logAR],

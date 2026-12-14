@@ -24,6 +24,8 @@ export async function POST(request: Request) {
     }
 
     const hasil = await prisma.$transaction(async (tx) => {
+      // Urutkan persetujuan ganda sebelum membaca versi dan menulis riwayat di MySQL.
+      await tx.$queryRaw`SELECT id FROM peserta WHERE id = ${session.pesertaId} FOR UPDATE`;
       const peserta = await tx.peserta.findUnique({ where: { id: session.pesertaId },
         select: { id: true, kodePeserta: true, angkatanId: true, persetujuanAt: true, persetujuanVersi: true },
       });

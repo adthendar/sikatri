@@ -1,4 +1,4 @@
-import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
+import bcrypt from "bcryptjs";
 
 export const SANDI_INSTRUKTUR_UJI = "Sikatri-E2E-lokal";
 export const INSTRUKTUR_UJI = [
@@ -9,9 +9,9 @@ export const NAMA_PESERTA_UJI = "Nama Privat Uji Sikatri";
 
 async function siapkanDatabase() {
   const database = new URL(process.env.DATABASE_URL ?? "");
-  if (database.protocol !== "postgresql:" || database.hostname !== "127.0.0.1" ||
+  if (database.protocol !== "mysql:" || database.hostname !== "127.0.0.1" ||
       database.pathname !== "/sikatri_test") {
-    throw new Error("Gunakan PostgreSQL sementara di 127.0.0.1 dengan nama sikatri_test.");
+    throw new Error("Gunakan MySQL sementara di 127.0.0.1 dengan nama sikatri_test.");
   }
   const { prisma } = await import("../lib/prisma");
   try {
@@ -22,8 +22,9 @@ async function siapkanDatabase() {
     const soal = (id: string, pertanyaan: string, opsi: string[]) => ({
       id, pertanyaan, opsi, kunciIndex: 0, pembahasan: "Periksa panduan teknik.", kompetensi: "Korektor",
     });
+    const passwordHash = await bcrypt.hash(SANDI_INSTRUKTUR_UJI, 10);
     await prisma.$transaction(async (tx) => {
-      await tx.instruktur.createMany({ data: INSTRUKTUR_UJI.map(({ id, ...data }) => ({ authUserId: id, ...data })) });
+      await tx.instruktur.createMany({ data: INSTRUKTUR_UJI.map(({ id, ...data }) => ({ authUserId: id, passwordHash, ...data })) });
       const instrumen = [
         { jenis: "PRETEST", judul: "Pretest Uji", soalJson: [
           soal("warna", "Korektor untuk kemerahan?", ["Hijau", "Peach"]),
@@ -49,57 +50,11 @@ async function siapkanDatabase() {
   }
 }
 
-function json(res: ServerResponse, status: number, body: unknown) {
-  res.writeHead(status, { "Content-Type": "application/json" });
-  res.end(JSON.stringify(body));
-}
-
-function mulaiAuth() {
-  const expiresAt = Math.floor(Date.now() / 1000) + 3600;
-  const sesi = INSTRUKTUR_UJI.map(({ id, email }) => {
-    const user = { id, email, aud: "authenticated", role: "authenticated", app_metadata: {}, user_metadata: {} };
-    const segmen = (isi: object) => Buffer.from(JSON.stringify(isi)).toString("base64url");
-    const access_token = [
-      segmen({ alg: "HS256", typ: "JWT" }),
-      segmen({ sub: id, exp: expiresAt, role: "authenticated" }),
-      "Zml4dHVyZQ",
-    ].join(".");
-    return { access_token, refresh_token: "fixture-" + id, expires_in: 3600, token_type: "bearer", user };
-  });
-
-  async function balas(req: IncomingMessage, res: ServerResponse) {
-    if (req.url === "/auth/v1/user" && req.method === "GET") {
-      const data = sesi.find(({ access_token }) => req.headers.authorization === "Bearer " + access_token);
-      return data ? json(res, 200, data.user) : json(res, 401, { msg: "Sesi uji tidak ada." });
-    }
-    if (req.url?.startsWith("/auth/v1/token") && req.method === "POST") {
-      let body = "";
-      for await (const chunk of req) {
-        body += chunk;
-        if (body.length > 4096) return json(res, 413, { msg: "Permintaan melebihi batas." });
-      }
-      const { email, password } = JSON.parse(body);
-      const data = sesi.find(({ user }) => user.email === email && password === SANDI_INSTRUKTUR_UJI);
-      return data ? json(res, 200, data) : json(res, 401, { msg: "Login uji tidak sesuai." });
-    }
-    if (req.url?.startsWith("/auth/v1/logout") && req.method === "POST") {
-      res.writeHead(204);
-      return res.end();
-    }
-    return json(res, 404, { msg: "Rute uji tidak ada." });
-  }
-
-  createServer((req, res) => {
-    balas(req, res).catch(() => json(res, 400, { msg: "Permintaan uji tidak valid." }));
-  }).listen(55441, "127.0.0.1", () => console.log("Auth uji Sikatri siap di 127.0.0.1:55441"));
-}
-
 if (process.argv[1]?.endsWith("e2e-fixture.ts")) {
   const aksi = process.argv[2];
-  if (aksi === "auth") mulaiAuth();
-  else if (aksi === "seed") siapkanDatabase().catch((error) => { console.error(error); process.exitCode = 1; });
+  if (aksi === "seed") siapkanDatabase().catch((error) => { console.error(error); process.exitCode = 1; });
   else {
-    console.error("Pilih seed atau auth.");
+    console.error("Pilih seed.");
     process.exitCode = 1;
   }
 }

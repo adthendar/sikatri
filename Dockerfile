@@ -22,13 +22,7 @@ WORKDIR /app
 COPY --from=deps /app/node_modules ./node_modules
 COPY . .
 
-# Build-time public environment variables (Next.js inlines NEXT_PUBLIC_* into client bundle)
-ARG NEXT_PUBLIC_SUPABASE_URL="https://placeholder.supabase.co"
-ARG NEXT_PUBLIC_SUPABASE_ANON_KEY="placeholder-anon-key"
-ARG NEXT_PUBLIC_APP_REVISION="sikatri-v1"
-
-ENV NEXT_PUBLIC_SUPABASE_URL=${NEXT_PUBLIC_SUPABASE_URL}
-ENV NEXT_PUBLIC_SUPABASE_ANON_KEY=${NEXT_PUBLIC_SUPABASE_ANON_KEY}
+ARG NEXT_PUBLIC_APP_REVISION="sikatri-mysql-v2"
 ENV NEXT_PUBLIC_APP_REVISION=${NEXT_PUBLIC_APP_REVISION}
 ENV NEXT_TELEMETRY_DISABLED=1
 
@@ -61,7 +55,8 @@ COPY --from=builder --chown=nextjs:nodejs /app/prisma ./prisma
 
 # Copy entrypoint script
 COPY --from=builder --chown=nextjs:nodejs /app/scripts/docker-entrypoint.sh ./scripts/docker-entrypoint.sh
-RUN chmod +x ./scripts/docker-entrypoint.sh
+RUN sed -i 's/\r$//' ./scripts/docker-entrypoint.sh && chmod +x ./scripts/docker-entrypoint.sh \
+  && mkdir -p /app/storage && chown nextjs:nodejs /app/storage
 
 USER nextjs
 

@@ -1,7 +1,7 @@
 import { z } from "zod";
 import type { JenisTesEnum } from "./konten-types";
 
-const soalPilihanSchema = z.object({
+export const soalPilihanSchema = z.object({
   id: z.string().min(1),
   pertanyaan: z.string(),
   kompetensi: z.string(),
@@ -9,7 +9,7 @@ const soalPilihanSchema = z.object({
   kunciIndex: z.number().int().nonnegative(),
 }).refine((soal) => soal.kunciIndex < soal.opsi.length);
 
-const pernyataanSchema = z.object({
+export const pernyataanSchema = z.object({
   id: z.string().min(1),
   pernyataan: z.string(),
   dimensi: z.string(),

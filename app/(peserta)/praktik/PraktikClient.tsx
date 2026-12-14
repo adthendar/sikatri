@@ -95,7 +95,8 @@ export function PraktikClient({
       <main className="mx-auto max-w-md md:max-w-5xl px-4 md:px-6 pt-4 pb-10 space-y-6 animate-fade-up">
         {penilaian && (
           <Card padding="md">
-            <h2 className="font-semibold">Hasil praktik dari instruktur</h2>
+            <h2 className="font-semibold">Umpan balik latihan dari instruktur</h2>
+            <p>Nilai praktik aplikasi tidak digunakan sebagai nilai unjuk kerja penelitian.</p>
             <p className="font-bold text-lg">{penilaian.nilai}/100</p>
             <p className="mt-2 text-sm text-teks-redup whitespace-pre-wrap">{penilaian.catatan}</p>
           </Card>

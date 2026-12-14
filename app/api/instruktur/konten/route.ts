@@ -1,8 +1,9 @@
+import { uploadSikatriImage } from "@/lib/storage";
 import { NextResponse } from "next/server";
 import { Jangkar } from "@prisma/client";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
-import { getInstrukturSession, uploadSikatriImage } from "@/lib/supabase-server";
+import { getInstrukturSession } from "@/lib/instruktur-server";
 
 const materiCreateSchema = z.object({
   tipe: z.literal("materi"),
@@ -166,7 +167,7 @@ export async function POST(request: Request) {
         );
       }
       const created = await prisma.$transaction(async (tx) => {
-        await tx.$executeRaw`LOCK TABLE materi IN SHARE ROW EXCLUSIVE MODE`;
+        await tx.$queryRaw`SELECT id FROM materi ORDER BY id FOR UPDATE`;
         const urutan = await tx.materi.aggregate({ _max: { urutan: true } });
         return tx.materi.create({
           data: { judul: parsed.data.judul, urutan: (urutan._max.urutan ?? 0) + 1, aktif: false },
@@ -197,7 +198,7 @@ export async function POST(request: Request) {
 
       let gambarUrl = parsed.data.gambarUrl ?? "";
       if (file) {
-        gambarUrl = await uploadSikatriImage(file, parsed.data.slug);
+        gambarUrl = await uploadSikatriImage(file);
       }
       if (!gambarUrl) {
         return NextResponse.json(
@@ -287,7 +288,7 @@ export async function PUT(request: Request) {
 
       let gambarUrl = parsed.data.gambarUrl;
       if (file) {
-        gambarUrl = await uploadSikatriImage(file, parsed.data.slug ?? existing.slug);
+        gambarUrl = await uploadSikatriImage(file);
       }
 
       const { id, tipe: _tipe, ...rest } = parsed.data;

@@ -235,6 +235,11 @@ export async function sinkronkanSemuaAntrianOffline(pesertaId: string): Promise<
 
   sedangSinkron.add(pesertaId);
   try {
+    if (!hitungTotalAntrianOffline(pesertaId)) return 0;
+    const akses = await fetch("/api/progres/materi", {
+      headers: kepalaPermintaanPeserta(pesertaId), cache: "no-store",
+    }).catch(() => null);
+    if (!akses?.ok) return await sinkronkanAntrianProgres(pesertaId, true);
     const [jmlProgres, jmlArUtama, jmlArAlias, jmlUmum] = await Promise.all([
       sinkronkanAntrianProgres(pesertaId),
       sinkronkanAntrianArPadaKey(pesertaId, KEY_ANTRIAN_AR_UTAMA),

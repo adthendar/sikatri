@@ -109,7 +109,7 @@ export function MateriClient({ daftarMateri }: MateriClientProps) {
         <div className="flex flex-col gap-2 sm:flex-row sm:items-end sm:justify-between border-b border-garis pb-4">
           <div>
             <p className="text-xs font-bold uppercase tracking-wider text-utama">
-              Unit S.96KEC01.032.2 · Rias Wajah Sikatri
+              Unit S.96KEC01.081.2 · Rias Wajah Sikatri
             </p>
             <h1 className="mt-1 font-judul text-2xl sm:text-3xl font-bold text-teks">
               Modul Materi Interaktif

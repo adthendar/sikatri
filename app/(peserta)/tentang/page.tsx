@@ -1,6 +1,7 @@
 import React from "react";
 import { ShieldCheck, GraduationCap, Building2 } from "lucide-react";
 import { Header } from "@/components/ui/Header";
+import { InformasiPenelitian } from "@/components/ui/InformasiPenelitian";
 import { Card } from "@/components/ui/Card";
 
 export default function TentangPage() {
@@ -85,12 +86,7 @@ export default function TentangPage() {
             <ShieldCheck className="h-5 w-5 shrink-0" aria-hidden="true" />
             <h3 className="font-isi text-sm font-bold">Pernyataan Privasi</h3>
           </div>
-          <p className="text-sm leading-relaxed text-teks-redup">
-            Seluruh pemrosesan kamera dan deteksi wajah dilakukan langsung di
-            perangkat peserta. Tidak ada video, titik landmark wajah, maupun
-            foto hasil AR yang dikirim atau disimpan ke server. Rapor internal dapat menampilkan nama kepada instruktur yang ditugaskan.
-            Ekspor penelitian memakai kode peserta.
-          </p>
+          <InformasiPenelitian kontak={process.env.SIKATRI_KONTAK_DATA?.trim()} />
         </Card>
       </main>
     </>

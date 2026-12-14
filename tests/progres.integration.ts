@@ -61,7 +61,25 @@ test("API menolak penyelesaian modul kosong dan mengabaikan pengiriman ulang pro
         body: JSON.stringify(body),
       });
       assert.equal(response.status, status, await response.clone().text());
+      if (status === 403) assert.equal((await response.json()).code, "PENGUKURAN_AWAL_BELUM_SELESAI");
     }
+
+    await prisma.statusTes.createMany({ data: [
+      { pesertaId: peserta.id, jenis: "ANGKET_LITERASI_DIGITAL", selesaiAt: new Date() },
+      { pesertaId: peserta.id, jenis: "ANGKET_EFIKASI_DIRI", selesaiAt: new Date() },
+      { pesertaId: peserta.id, jenis: "PRETEST" },
+    ] });
+    await kirim("/api/ar/sesi", { action: "mulai" }, randomUUID(), "POST", 403);
+    await kirim("/api/progres/materi", { materiId: materi.id }, randomUUID(), "POST", 403);
+    await kirim("/api/progres/langkah", { langkahId: langkah.id }, randomUUID(), "POST", 403);
+    assert.equal(await prisma.sesiAR.count({ where: { pesertaId: peserta.id } }), 0);
+    for (const path of ["/ar", "/materi", "/materi/" + materi.id, "/praktik"]) {
+      const response: Response = await fetch(new URL(path, aplikasi), { headers: { Cookie: cookie } });
+      assert.equal(new URL(response.url).pathname, "/beranda");
+    }
+    await prisma.statusTes.updateMany({
+      where: { pesertaId: peserta.id, jenis: "PRETEST" }, data: { selesaiAt: new Date() },
+    });
 
     await kirim("/api/progres/materi", { materiId: materiKosong.id, selesai: true }, randomUUID(), "POST", 422);
     await kirim("/api/progres/materi", { materiId: materiKosong.id, skorKuis: 0 }, randomUUID(), "POST", 422);
@@ -102,6 +120,13 @@ test("API menolak penyelesaian modul kosong dan mengabaikan pengiriman ulang pro
       kirim("/api/ar/sesi", { action: "mulai", idLokal: sesiId }),
       kirim("/api/ar/sesi", { action: "mulai", idLokal: sesiId }),
     ]);
+    const koreksi = ["TAMBAH_TITIK_MANUAL", "GESER_TITIK", "HAPUS_TITIK", "SCAN_ULANG"];
+    await kirim("/api/ar/sesi", { action: "event", sesiId, events: [
+      { tipe: "GESER_TITIK", data: { sumber: "manual", x: 0.2 } },
+    ] }, randomUUID(), "POST", 400);
+    await kirim("/api/ar/sesi", { action: "event", sesiId, events: koreksi.map((tipe) => ({
+      tipe, data: tipe === "SCAN_ULANG" ? null : { sumber: "manual" },
+    })) });
     const foto = { tipe: "AMBIL_FOTO", idLokal: randomUUID() };
     const batch = { action: "event", sesiId, events: [foto] };
     await Promise.all([kirim("/api/ar/sesi", batch), kirim("/api/ar/sesi", batch)]);
@@ -113,7 +138,7 @@ test("API menolak penyelesaian modul kosong dan mengabaikan pengiriman ulang pro
       kirim("/api/ar/sesi", tutup, randomUUID(), "PATCH"),
     ]);
     const event = await prisma.eventAR.findMany({ where: { sesiId }, select: { tipe: true } });
-    assert.deepEqual(event.map(({ tipe }) => tipe).sort(), ["AMBIL_FOTO", "MULAI", "SELESAI"]);
+    assert.deepEqual(event.map(({ tipe }) => tipe).sort(), ["AMBIL_FOTO", "MULAI", "SELESAI", ...koreksi].sort());
     assert.equal(await prisma.sesiAR.count({ where: { pesertaId: peserta.id } }), 1);
   } finally {
     await prisma.$disconnect();

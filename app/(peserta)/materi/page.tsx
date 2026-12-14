@@ -1,3 +1,4 @@
+import { wajibAksesBelajar } from "@/lib/pengukuran-awal";
 import React from "react";
 import { unstable_cache } from "next/cache";
 import { connection } from "next/server";
@@ -29,6 +30,7 @@ const getDaftarMateri = unstable_cache(
 );
 
 export default async function MateriPage() {
+  await wajibAksesBelajar();
   await connection();
   const daftarMateri = await getDaftarMateri();
   return <MateriClient daftarMateri={daftarMateri} />;

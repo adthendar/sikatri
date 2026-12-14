@@ -5,22 +5,24 @@ import bcrypt from "bcryptjs";
 import { z } from "zod";
 import { persetujuanBerlaku } from "@/lib/persetujuan";
 import { prisma } from "@/lib/prisma";
+import { jadwalSchema } from "@/lib/jadwal-kelas";
 import { siapkanInstrumenAngkatan } from "@/lib/instrumen-tes";
 import { angkatanInstruktur, rekapInstruktur } from "@/lib/akses-instruktur";
-import { getInstrukturSession } from "@/lib/supabase-server";
+import { getInstrukturSession } from "@/lib/instruktur-server";
 
 const buatAngkatanSchema = z.object({
   action: z.literal("buat_angkatan"),
+  jenisAngkatan: z.enum(["PENELITIAN", "UJI_COBA", "DEMO"]).default("PENELITIAN"),
   nama: z.string().trim().min(2, "Nama angkatan minimal 2 karakter").max(120),
   kejuruan: z.string().trim().min(2).max(100).default("Tata Kecantikan"),
   lokasi: z.string().trim().min(2).max(100).default("UPT BLK Jember"),
-  kodeUnit: z.string().trim().min(2).max(50).default("S.96KEC01.032.2"),
+  kodeUnit: z.string().trim().min(2).max(50).default("S.96KEC01.081.2"),
   judulUnit: z
     .string()
     .trim()
     .min(2)
     .max(200)
-    .default("Rias Wajah Sikatri (Korektif Kelainan Kulit Wajah)"),
+    .default("Merias Wajah Sikatri"),
   tanggalMulai: z.string().optional().nullable(),
   tanggalSelesai: z.string().optional().nullable(),
   jumlahPeserta: z.number().int().min(1).max(50).default(16),
@@ -52,6 +54,7 @@ const aturPengajarSchema = z.object({
 });
 
 const postUnionSchema = z.discriminatedUnion("action", [
+  z.object({ action: z.literal("atur_jadwal"), angkatanId: z.uuid(), jadwalKelas: jadwalSchema }),
   buatAngkatanSchema,
   tambahPesertaSchema,
   resetKodeSchema,
@@ -85,7 +88,6 @@ async function simpanPesertaBaru(
   prefix: string,
   akses: { kodeAkses: string; kodeAksesHash: string }[],
 ) {
-  await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${"sikatri:peserta:" + prefix}))`;
   const akun = await tx.peserta.findMany({
     where: { kodePeserta: { startsWith: `${prefix}-` } },
     select: { kodePeserta: true },
@@ -106,7 +108,10 @@ async function simpanPesertaBaru(
     kodeAksesHash,
   }));
   await tx.peserta.createMany({
-    data: peserta.map(({ kodePeserta, kodeAksesHash }) => ({ angkatanId, kodePeserta, kodeAksesHash })),
+    data: peserta.map(({ kodePeserta, kodeAksesHash }) => ({
+      angkatanId, kodePeserta, kodeAksesHash,
+      formPretest: /[02468]$/.test(kodePeserta) ? "B" : "A",
+    })),
   });
   return peserta.map(({ kodePeserta, kodeAkses }) => ({ kodePeserta, kodeAkses }));
 }
@@ -373,6 +378,14 @@ export async function POST(request: Request) {
     }
 
     const input = parsed.data;
+    if (input.action === "atur_jadwal") {
+      const { count } = await prisma.angkatan.updateMany({
+        where: { id: input.angkatanId, ...angkatanInstruktur(session.instruktur.id) },
+        data: { jadwalKelas: input.jadwalKelas },
+      });
+      return count ? NextResponse.json({ ok: true })
+        : NextResponse.json({ error: "Angkatan tidak ditemukan." }, { status: 404 });
+    }
 
     if (input.action === "buat_angkatan" || input.action === "tambah_peserta") {
       const angkatanLama = input.action === "tambah_peserta"
@@ -405,6 +418,8 @@ export async function POST(request: Request) {
       }));
 
       const hasil = await prisma.$transaction(async (tx) => {
+        // Ambil kunci sebelum pembacaan pertama agar snapshot MySQL melihat nomor terbaru.
+        await tx.$queryRaw`SELECT id FROM instruktur ORDER BY id LIMIT 1 FOR UPDATE`;
         if (input.action === "tambah_peserta") {
           const angkatan = await tx.angkatan.findFirst({
             where: { id: input.angkatanId, ...angkatanInstruktur(session.instruktur.id) },
@@ -420,6 +435,8 @@ export async function POST(request: Request) {
         const angkatan = await tx.angkatan.create({
           data: {
             nama: input.nama,
+            jenisAngkatan: input.jenisAngkatan,
+            demo: input.jenisAngkatan === "DEMO",
             kejuruan: input.kejuruan,
             lokasi: input.lokasi,
             kodeUnit: input.kodeUnit,
@@ -452,7 +469,7 @@ export async function POST(request: Request) {
         return NextResponse.json({ error: "Angkatan tidak ditemukan." }, { status: 404 });
       }
       const pengajar = await prisma.instruktur.findFirst({
-        where: { email: { equals: input.email, mode: "insensitive" } },
+        where: { email: input.email },
         select: { id: true, nama: true },
       });
       if (!pengajar || pengajar.id === session.instruktur.id) {

@@ -245,7 +245,7 @@ function kirimItemProgres(pesertaId: string, item: AntrianItem) {
 /**
  * Mengirim seluruh antrean progres tertunda saat koneksi kembali aktif.
  */
-export async function sinkronkanAntrianProgres(pesertaId: string | null): Promise<number> {
+export async function sinkronkanAntrianProgres(pesertaId: string | null, hanyaTes = false): Promise<number> {
   if (!pesertaId || typeof window === "undefined" || !navigator.onLine) return 0;
   const antrian = bacaAntrian(pesertaId);
   if (antrian.length === 0) return 0;
@@ -255,6 +255,10 @@ export async function sinkronkanAntrianProgres(pesertaId: string | null): Promis
   let terkirim = 0;
 
   for (const item of antrian) {
+    if (hanyaTes && item.url !== "/api/progres/tes") {
+      sisa.push(item);
+      continue;
+    }
     try {
       const res = await kirimItemProgres(pesertaId, item);
       if (res.ok) {

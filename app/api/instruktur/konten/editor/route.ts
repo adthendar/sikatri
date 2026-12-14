@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { revalidateTag } from "next/cache";
 import { z } from "zod";
 import { bacaEditor, GalatEditor, simpanDraf, terbitkanDraf } from "@/lib/penerbitan-konten";
-import { getInstrukturSession } from "@/lib/supabase-server";
+import { getInstrukturSession } from "@/lib/instruktur-server";
 
 const targetSchema = z.object({ jenis: z.enum(["MATERI", "TES"]), targetId: z.string().uuid() });
 const simpanSchema = targetSchema.extend({

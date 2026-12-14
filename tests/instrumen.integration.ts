@@ -1,3 +1,4 @@
+import { SOAL_PRETEST, SOAL_POSTTEST } from "../prisma/instrumen";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { test } from "node:test";
@@ -37,7 +38,10 @@ test("instrumen angkatan dan pengiriman final bertahan saat soal berubah atau di
     await prisma.tautanTes.update({ where: { id: bankSoal.id }, data: { soalJson: buatSoal(1) } });
     const angkatanB = await buatAngkatan("Uji versi terbaru");
     const baru = (await siapkanInstrumenAngkatan(prisma, angkatanB.id)).find((tes) => tes.jenis === "PRETEST");
-    const tesA = (await daftarTesUntukPeserta(angkatanA.id)).find((tes) => tes.jenis === "PRETEST");
+    const peserta = await prisma.peserta.create({
+      data: { angkatanId: angkatanA.id, kodePeserta: randomUUID(), kodeAksesHash: "fixture" },
+    });
+    const tesA = (await daftarTesUntukPeserta(angkatanA.id, peserta.id)).find((tes) => tes.jenis === "PRETEST");
     assert.ok(baru && tesA);
     assert.equal(tesA.id, awal.id);
     assert.notEqual(baru.id, awal.id);
@@ -45,15 +49,12 @@ test("instrumen angkatan dan pengiriman final bertahan saat soal berubah atau di
     assert.deepEqual(baru.soalJson, buatSoal(1));
     assert.equal(JSON.stringify(tesA).includes("kunciIndex"), false);
 
-    const peserta = await prisma.peserta.create({
-      data: { angkatanId: angkatanA.id, kodePeserta: randomUUID(), kodeAksesHash: "fixture" },
-    });
     const kirim = (pilihan: number, pesertaId = peserta.id) => {
       const jawaban = { korektor: pilihan };
       const nilai = nilaiInstrumen("PRETEST", awal.soalJson, jawaban);
       assert.ok(nilai);
       return simpanHasilTes({
-        pesertaId, jenis: "PRETEST", instrumenId: awal.id, jawaban, nilai, waktu: new Date(),
+        pesertaId, jenis: "PRETEST", form: "A", instrumenId: awal.id, jawaban, nilai, waktu: new Date(),
       });
     };
 
@@ -71,6 +72,29 @@ test("instrumen angkatan dan pengiriman final bertahan saat soal berubah atau di
       data: { pesertaId: pesertaLama.id, jenis: "PRETEST", nilai: 0 },
     });
     assert.deepEqual(await kirim(0, pesertaLama.id), hasilLama);
+
+    const penelitian = await buatAngkatan("Uji form penelitian");
+    for (const [jenis, bank] of [["PRETEST", SOAL_PRETEST], ["POSTTEST", SOAL_POSTTEST]] as const) {
+      const instrumen = await prisma.instrumenTesAngkatan.create({
+        data: {
+          angkatanId: penelitian.id, jenis, judul: jenis, deskripsi: "", url: "",
+          durasiMenit: 20, soalJson: bank.map(soal => ({ ...soal })),
+        },
+      });
+      for (const benar of [0, 15, 20]) {
+        const akun = await prisma.peserta.create({
+          data: { angkatanId: penelitian.id, kodePeserta: randomUUID(), kodeAksesHash: "fixture" },
+        });
+        const jawaban = Object.fromEntries(bank.map((soal, i) =>
+          [soal.id, i < benar ? soal.kunciIndex : (soal.kunciIndex + 1) % 4]));
+        const nilai = nilaiInstrumen(jenis, instrumen.soalJson, jawaban);
+        assert.ok(nilai);
+        const hasil = await simpanHasilTes({
+          pesertaId: akun.id, jenis, form: jenis === "PRETEST" ? "A" : "B", instrumenId: instrumen.id, jawaban, nilai, waktu: new Date(),
+        });
+        assert.equal(hasil.nilai, benar * 5);
+      }
+    }
   } finally {
     await prisma.$disconnect();
   }

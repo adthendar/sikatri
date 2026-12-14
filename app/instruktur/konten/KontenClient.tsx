@@ -458,7 +458,7 @@ export function KontenClient({
               Unggah Jenis Sikatri Baru (PNG Transparan)
             </h2>
             <p className="mt-1 text-sm text-teks-redup">
-              File diunggah ke Supabase Storage bucket publik sikatri. Gunakan
+              File diunggah ke penyimpanan publik di server. Gunakan
               gambar PNG berlatar transparan ukuran sekitar 512 x 512 px.
             </p>
 

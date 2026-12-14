@@ -17,6 +17,8 @@ import { Button } from "@/components/ui/Button";
 import { useToast } from "@/components/ui/Toast";
 import { NativeDialog } from "@/app/_components/NativeDialog";
 
+import { bacaJadwal, jadwalSchema } from "@/lib/jadwal-kelas";
+
 interface AngkatanItem {
   id: string;
   nama: string;
@@ -25,6 +27,8 @@ interface AngkatanItem {
   jumlahPeserta: number;
   bisaAturPengajar: boolean;
   demo: boolean;
+  jenisAngkatan: string;
+  jadwalKelas: unknown;
   pengajar: { nama: string; email: string }[];
 }
 
@@ -129,6 +133,8 @@ export function PesertaClient({
         _count: { peserta: number };
         bisaAturPengajar: boolean;
         demo: boolean;
+        jenisAngkatan: string;
+        jadwalKelas: unknown;
         pengajar: AngkatanItem["pengajar"];
       }>;
       pesertaList: Array<{
@@ -153,6 +159,8 @@ export function PesertaClient({
         jumlahPeserta: a._count.peserta,
         bisaAturPengajar: a.bisaAturPengajar,
         demo: a.demo,
+        jenisAngkatan: a.jenisAngkatan,
+        jadwalKelas: a.jadwalKelas,
         pengajar: a.pengajar,
       }))
     );
@@ -173,7 +181,7 @@ export function PesertaClient({
     return true;
   };
 
-  const handleBuatAngkatan = async (e: React.FormEvent) => {
+  const handleBuatAngkatan = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     if (!namaAngkatan.trim()) {
       showToast("Isi nama angkatan terlebih dahulu", "warning");
@@ -188,6 +196,7 @@ export function PesertaClient({
         body: JSON.stringify({
           action: "buat_angkatan",
           nama: namaAngkatan.trim(),
+          jenisAngkatan: new FormData(e.currentTarget).get("jenisAngkatan"),
           kejuruan: kejuruan.trim() || "Tata Kecantikan",
           lokasi: lokasi.trim() || "UPT BLK Jember",
           prefixKode: prefixKode.trim().toUpperCase() || "JBR-TK",
@@ -418,6 +427,14 @@ export function PesertaClient({
             onSubmit={handleBuatAngkatan}
             className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2"
           >
+            <label className="sm:col-span-2 text-sm font-semibold">
+              Jenis angkatan
+              <select name="jenisAngkatan" className="mt-1 min-h-11 w-full rounded-xl border border-garis bg-latar px-3">
+                <option value="PENELITIAN">Penelitian</option>
+                <option value="UJI_COBA">Uji coba</option>
+                <option value="DEMO">Demo</option>
+              </select>
+            </label>
             <div className="sm:col-span-2">
               <label className="block text-sm font-semibold text-teks mb-1">
                 Nama Angkatan
@@ -588,7 +605,7 @@ export function PesertaClient({
             <option value="SEMUA">Semua Angkatan ({pesertaList.length})</option>
             {angkatanList.map((a) => (
               <option key={a.id} value={a.id}>
-                {a.nama}{a.demo ? " (Demo)" : ""} ({a.jumlahPeserta})
+                {a.nama}{a.demo ? " (Demo)" : a.jenisAngkatan === "UJI_COBA" ? " (Uji coba)" : ""} ({a.jumlahPeserta})
               </option>
             ))}
           </select>
@@ -625,6 +642,16 @@ export function PesertaClient({
           </div>
         )}
       </div>
+
+      {angkatanAktif && !angkatanAktif.demo && (
+        <Card className="space-y-3 p-4">
+          <a className="text-sm font-semibold text-utama underline" href={`/instruktur/ekspor?format=butir&angkatanId=${angkatanAktif.id}`}>
+            Unduh jawaban per butir (CSV)
+          </a>
+          {angkatanAktif.jenisAngkatan === "PENELITIAN" &&
+            <JadwalKelas key={angkatanAktif.id} kelas={angkatanAktif} muatUlang={muatUlangData} />}
+        </Card>
+      )}
 
       {angkatanAktif && tambahUntuk === angkatanAktif.id && (
         <Card padding="md" className="space-y-3 print:hidden">
@@ -885,5 +912,63 @@ export function PesertaClient({
         )}
       </NativeDialog>
     </div>
+  );
+}
+
+function JadwalKelas({ kelas, muatUlang }: { kelas: AngkatanItem; muatUlang: () => Promise<boolean> }) {
+  const [jadwal, setJadwal] = useState(() => bacaJadwal(kelas.jadwalKelas));
+  const [sibuk, setSibuk] = useState(false);
+  const { showToast } = useToast();
+  async function simpan(e: React.FormEvent) {
+    e.preventDefault();
+    if (!jadwalSchema.safeParse(jadwal).success) {
+      showToast("Jam selesai harus setelah jam mulai pada hari yang sama.", "warning");
+      return;
+    }
+    setSibuk(true);
+    try {
+      const res = await fetch("/api/instruktur/peserta", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "atur_jadwal", angkatanId: kelas.id, jadwalKelas: jadwal }),
+      });
+      if (!res.ok) throw new Error();
+      showToast("Jadwal kelas disimpan.", "success");
+      await muatUlang();
+    } catch {
+      showToast("Periksa koneksi dan muat ulang jadwal kelas.", "error");
+    } finally {
+      setSibuk(false);
+    }
+  }
+  const input = "min-h-11 rounded-lg border border-garis bg-latar px-2";
+  return (
+    <details className="text-sm">
+      <summary className="cursor-pointer font-semibold">Jadwal kelas mingguan (WIB)</summary>
+      <form onSubmit={simpan}>
+        <fieldset className="mt-3 space-y-3" disabled={sibuk}>
+          <p>Kosongkan jika durasi AR di dalam dan di luar kelas tidak perlu dipisahkan.</p>
+          {jadwal.map((slot, i) => (
+            <div key={i} className="flex flex-wrap items-center gap-2">
+              <select className={input} aria-label="Hari" value={slot.hari}
+                onChange={e => setJadwal(jadwal.map((s, j) => j === i ? { ...s, hari: Number(e.target.value) } : s))}>
+                {["Minggu", "Senin", "Selasa", "Rabu", "Kamis", "Jumat", "Sabtu"].map((hari, j) =>
+                  <option key={hari} value={j}>{hari}</option>)}
+              </select>
+              {(["mulai", "selesai"] as const).map(k => (
+                <label key={k}>Jam {k} <input type="time" required className={input} value={slot[k]}
+                  onChange={e => setJadwal(jadwal.map((s, j) => j === i ? { ...s, [k]: e.target.value } : s))} /></label>
+              ))}
+              <button type="button" className="min-h-11 text-bahaya" onClick={() => setJadwal(jadwal.filter((_, j) => i !== j))}>Hapus</button>
+            </div>
+          ))}
+          <div className="flex flex-wrap gap-3">
+            <button type="button" className="min-h-11 font-semibold text-utama"
+              onClick={() => setJadwal([...jadwal, { hari: 1, mulai: "08:00", selesai: "10:00" }])}>Tambah jadwal</button>
+            <Button type="submit" loading={sibuk}>Simpan jadwal</Button>
+          </div>
+        </fieldset>
+      </form>
+    </details>
   );
 }

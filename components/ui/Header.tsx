@@ -1,5 +1,8 @@
 "use client";
 
+import { KunciBelajar, MenuTerkunci, tautanTerkunci } from "@/components/ui/CakupanPeserta";
+import { useContext } from "react";
+
 import { useToast } from "@/components/ui/Toast";
 import { usePesertaId } from "@/components/ui/CakupanPeserta";
 import { keluarPeserta, kepalaPermintaanPeserta, kunciPenyimpananPeserta } from "@/lib/cakupan-peserta";
@@ -48,6 +51,7 @@ export function Header({
   const router = useRouter();
   const { showToast } = useToast();
   const pesertaId = usePesertaId();
+  const kunci = useContext(KunciBelajar);
   const pathname = usePathname();
   const [menuOpen, setMenuOpen] = useState(false);
   const [loggingOut, setLoggingOut] = useState(false);
@@ -152,6 +156,9 @@ export function Header({
           className="col-span-3 row-start-2 flex min-w-0 flex-wrap items-center gap-1 lg:col-span-1 lg:col-start-2 lg:row-start-1"
         >
           {DESKTOP_NAV_ITEMS.map((item) => {
+            if (kunci && tautanTerkunci(item.href)) {
+              return <MenuTerkunci key={item.href} label={item.label} alasan={kunci} />;
+            }
             const isActive =
               pathname === item.href ||
               (item.href !== "/beranda" &&

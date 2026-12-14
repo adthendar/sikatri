@@ -4,10 +4,10 @@ import { z } from "zod";
 import { persetujuanBerlaku } from "@/lib/persetujuan";
 import { prisma } from "@/lib/prisma";
 import {
-  clearPesertaSessionCookie,
+  clearInstrukturSessionCookie,
   setPesertaSessionCookie,
 } from "@/lib/session";
-import { createSupabaseServerClient } from "@/lib/supabase-server";
+import { masukInstruktur } from "@/lib/instruktur-server";
 
 const masukSchema = z.object({
   identifier: z.string().trim().max(120).optional(),
@@ -61,52 +61,7 @@ export async function POST(request: Request) {
       rawIdentifier.includes("@") || Boolean(parsed.data.email);
 
     if (isInstrukturLogin) {
-      const email = rawIdentifier.toLowerCase();
-      const supabase = await createSupabaseServerClient();
-
-      const { data: authData, error: authError } =
-        await supabase.auth.signInWithPassword({
-          email,
-          password: rawSecret,
-        });
-
-      if (authError || !authData.user?.email) {
-        return NextResponse.json(
-          { error: "Email atau kata sandi instruktur tidak sesuai." },
-          { status: 401 }
-        );
-      }
-
-      const instruktur = await prisma.instruktur.findFirst({
-        where: { authUserId: authData.user.id },
-        select: {
-          id: true,
-          nama: true,
-          email: true,
-        },
-      });
-
-      if (!instruktur) {
-        await supabase.auth.signOut();
-        return NextResponse.json(
-          {
-            error:
-              "Akun ini tidak terdaftar sebagai instruktur Sikatri AR Lab.",
-          },
-          { status: 403 }
-        );
-      }
-
-      const response = NextResponse.json({
-        ok: true,
-        role: "INSTRUKTUR" as const,
-        redirectTo: "/instruktur",
-        instruktur,
-      });
-
-      // Bersihkan cookie sesi peserta bila sebelumnya pernah login sebagai peserta
-      clearPesertaSessionCookie(response);
-      return response;
+      return await masukInstruktur(rawIdentifier, rawSecret);
     }
 
     // Autentikasi Peserta dengan kode peserta dan kode akses (FR-01, FR-02)
@@ -214,17 +169,6 @@ export async function POST(request: Request) {
       },
     });
 
-    // Bersihkan sesi instruktur bila ada cookie Supabase Auth aktif di browser yang sama
-    const cookieHeader = request.headers.get("cookie") ?? "";
-    if (cookieHeader.includes("sb-")) {
-      try {
-        const supabase = await createSupabaseServerClient();
-        await supabase.auth.signOut();
-      } catch {
-        // Abaikan jika gagal membersihkan sesi lama
-      }
-    }
-
     const persetujuanIso = peserta.persetujuanAt
       ? peserta.persetujuanAt.toISOString()
       : null;
@@ -243,6 +187,7 @@ export async function POST(request: Request) {
       },
     });
 
+    clearInstrukturSessionCookie(response);
     await setPesertaSessionCookie(response, {
       pesertaId: peserta.id,
       kodePeserta: peserta.kodePeserta,

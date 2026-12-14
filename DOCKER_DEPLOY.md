@@ -1,48 +1,6 @@
-# Panduan Deployment Produksi Docker — Sikatri AR Lab
+# Deployment Docker Sikatri AR Lab
 
-Dokumen ini menjelaskan cara menjalankan **Sikatri AR Lab** (Next.js 15 Standalone + Prisma + MediaPipe AR + Serwist PWA) menggunakan Docker pada server produksi.
-
-## Jalankan di laptop atau VPS
-
-Aplikasi dijalankan dari folder repo dengan Docker Compose. Isi satu file konfigurasi dari `.env.example` menggunakan proyek Supabase untuk lingkungan yang akan dipakai. Untuk database baru, jalankan inisialisasi skema, aturan akses, dan konten di bagian 5 sebelum membuat akun kelas. Inisialisasi dapat dijalankan dari laptop yang memiliki Node.js dan akses database. Setelah itu VPS cukup menjalankan Docker Compose.
-
-```bash
-test -f .env || cp .env.example .env
-# Isi .env sebelum build dan menjalankan aplikasi.
-docker compose --env-file .env config --quiet
-docker compose --env-file .env up -d --build --wait
-docker compose ps
-```
-
-Di laptop, buka **http://localhost:3000/masuk**. Di VPS, aplikasi mendengarkan pada loopback. Setelah domain mengarah ke VPS, pasang Caddy atau Nginx untuk meneruskan HTTPS ke port aplikasi. Kamera dari Android atau iPhone memerlukan URL HTTPS yang dipercaya browser pada perangkat.
-
-Jika memakai file konfigurasi selain `.env`, isi `SIKATRI_ENV_FILE` dengan path yang sama dengan argumen `--env-file` agar Compose memakai file itu untuk build dan proses aplikasi.
-
-## 1. Prasyarat
-- Docker Engine dan Docker Compose v2. Image memakai Node.js 22.
-- File `.env` yang valid (salin dari `.env.example` dan isi kredensial Supabase PostgreSQL, Auth, Storage, serta `SESSION_SECRET`)
-- **Domain dengan HTTPS (SSL/TLS)** untuk deployment publik
-
-> **PERINGATAN HTTPS:**
-> Browser modern mewajibkan koneksi **HTTPS** untuk mengizinkan akses kamera (`navigator.mediaDevices.getUserMedia()`) dan pendaftaran Service Worker PWA. Di `localhost` / `127.0.0.1` kamera bekerja tanpa SSL, namun pada server publik atau IP LAN **HTTPS wajib diaktifkan** melalui reverse proxy (Caddy atau Nginx).
-
-## 2. Build & Jalankan Container
-
-```bash
-docker compose --env-file .env config --quiet
-docker compose --env-file .env up -d --build --wait
-```
-
-Periksa status kontainer. Health check memakai endpoint /api/kesehatan untuk memeriksa koneksi PostgreSQL, skema persetujuan, dan view rekap. Jika status unhealthy, cocokkan tujuan database di file konfigurasi dan terapkan langkah inisialisasi atau migrasi pada bagian 5 sesuai kondisi skema.
-
-```bash
-docker compose ps
-docker compose logs -f sikatri-ar-lab
-```
-
-Isi `NEXT_PUBLIC_APP_REVISION` dengan identitas versi yang berbeda untuk setiap rilis agar cache PWA dapat diperbarui. Nilai Supabase publik dibaca saat build. Simpan kredensial database, kunci server, dan rahasia sesi di konfigurasi runtime.
-
-Compose menerbitkan aplikasi hanya di `http://127.0.0.1:3000` pada host. Jika mengubah `SIKATRI_HOST_PORT`, samakan port tujuan pada reverse proxy. Jika reverse proxy berada dalam jaringan Compose yang sama, arahkan ke `sikatri-ar-lab:3000`. Periksa login, pembacaan konten dan ekspor pada URL HTTPS sesudah healthcheck lulus.
+Ikuti [panduan instalasi dan migrasi MySQL](docs/PANDUAN-LOKAL-DAN-MIGRASI-SIKATRI.md). Untuk akses dari HP, gunakan HTTPS dengan sertifikat tepercaya dan COOKIE_SECURE=true. Port aplikasi terikat ke loopback. Gunakan NEXT_PUBLIC_APP_REVISION yang berbeda setiap rilis untuk memperbarui cache PWA.
 
 ## 3. Contoh Reverse Proxy HTTPS (Caddy — Otomatis SSL)
 
@@ -77,39 +35,6 @@ server {
 }
 ```
 
-## 5. Inisialisasi Database (Jika Belum Dilakukan)
-
-Untuk database kosong, jalankan dari mesin dengan akses ke database. Isi koneksi Prisma dan variabel `SIKATRI_BACKUP_SOURCE_URL` dengan tujuan yang sama. Gunakan koneksi langsung milik operator untuk perintah `psql`.
-```bash
-npx prisma db push
-psql -X --single-transaction -v ON_ERROR_STOP=1 --dbname="$SIKATRI_BACKUP_SOURCE_URL" \
-  --file=prisma/supabase_rls_and_view.sql
-npx prisma db seed
-```
-
-Seed standar menyiapkan konten bawaan dan akses instruktur. Untuk akun instruktur baru, isi `SEED_INSTRUKTUR_PASSWORD` minimal 12 karakter. Akun yang sudah ada tetap menggunakan kredensialnya. Jika akun instruktur masih memakai kata sandi seed versi awal, perbarui kata sandinya melalui Supabase Auth sebelum dipakai untuk kelas penelitian. Buat angkatan penelitian melalui **Instruktur lalu Peserta**.
-
-Siapkan data contoh hanya di database demo terpisah yang belum memiliki angkatan. Seed memeriksa ini sebelum menghubungi Supabase Auth atau Storage. Angkatan, akun peserta contoh dan aktivitasnya dibuat dalam satu transaksi. Jika proses terhenti di tengah, perbaiki penyebabnya lalu jalankan ulang pada database demo. Dari checkout pengembangan yang terhubung ke database demo, jalankan:
-
-```bash
-SIKATRI_ALLOW_DEMO_SEED=true npm run db:seed -- -- --demo
-```
-
-### Memperbarui database dari versi awal
-
-Jika database masih memakai skema commit `05967c6`, gunakan skrip pembaruan satu kali setelah membuat cadangan. Jalankan dulu pada salinan database untuk mencocokkan kelas, peserta, jawaban, nilai dan rekap. Untuk skema yang berbeda, periksa perbedaannya di salinan sebelum menjadwalkan rilis.
-
-```bash
-psql -X --single-transaction -v ON_ERROR_STOP=1 --dbname="$SIKATRI_BACKUP_SOURCE_URL" \
-  --file=prisma/upgrade-05967c6.sql \
-  --file=prisma/supabase_rls_and_view.sql
-```
-
-Jika satu perintah gagal, PostgreSQL membatalkan perubahan dalam transaksi tersebut. Indeks log AR baru berlaku bagi log yang memiliki ID lokal. Log dari versi awal tetap tersimpan dengan ID lokal kosong. Setelah pembaruan, periksa kembali kelas, peserta, jawaban, nilai dan rekap, lalu jalankan versi aplikasi baru.
-
-Angkatan baru menyalin instrumen aktif saat dibuat. Angkatan lama memperoleh salinan ketika evaluasinya pertama kali dibuka melalui versi aplikasi ini. Perubahan di **Kelola Konten** menjadi acuan angkatan baru. Nilai lama tanpa versi soal tetap tersimpan, dengan rincian per soal hanya tersedia jika instrumen aslinya tercatat.
-
-
 ### Penugasan pengajar dan data demo
 
 Pemilik angkatan membuka **Instruktur / Peserta**, memilih angkatan, lalu menggunakan **Pengajar tambahan** untuk memberi atau mencabut akses instruktur terdaftar. Ringkasan dan CSV penelitian mengecualikan angkatan yang ditandai demo serta akun validator lama DEMO-01. Sebelum ekspor penelitian, pemilik data perlu meninjau angkatan lama yang berasal dari seed sebelumnya dan mengonfirmasi statusnya dari sumber data kelas. Angkatan baru mulai tanpa aktivitas contoh.
@@ -120,28 +45,6 @@ Pemilik angkatan membuka **Instruktur / Peserta**, memilih angkatan, lalu menggu
 Buka **Instruktur**, pilih **Peserta**, lalu pilih nama angkatan yang sudah ada pada daftar **Angkatan**. Klik **Tambah Peserta**, isi jumlah akun baru, lalu klik **Buat Kode Peserta**. Jumlah awal adalah 1. Kartu akses hanya menampilkan peserta yang baru ditambahkan. Gunakan **Salin Daftar** atau **Cetak Kartu**, lalu bagikan setiap kode ke pemiliknya. Jika kartu sudah ditutup, gunakan **Reset Kode** pada baris peserta tersebut bila perlu.
 
 Peserta susulan mulai dari persetujuan dengan progres kosong. Mereka memakai versi soal angkatannya. Kode, persetujuan, dan nilai peserta lama tetap berlaku. Awalan kode mengikuti akun tertua yang memakai format bernomor di angkatan itu. Nomor baru melanjutkan nomor terbesar yang sudah dipakai pada awalan tersebut.
-
-### Meninjau angkatan dari seed lama
-
-Operator dapat mencari kandidat pada database tujuan rilis tanpa mengubah data. Gunakan koneksi langsung yang disetujui.
-
-```bash
-psql -X -v ON_ERROR_STOP=1 --dbname="$SIKATRI_BACKUP_SOURCE_URL" --file=prisma/audit-demo-warisan.sql
-```
-
-Laporan hanya memuat ID dan nama angkatan, jumlah peserta, jumlah kode yang cocok dengan seed, serta status tinjau. Pola lengkap berarti seluruh 17 kode bawaan berada dalam satu kelas. Data dengan nama sama, sebagian kode yang cocok, atau kombinasi kode seed dan kode lain perlu dicocokkan dengan daftar kelas. Nama dan pola kode dapat dipakai oleh kelas asli.
-
-Setelah pemilik data mengonfirmasi bahwa seluruh isi angkatan adalah data contoh, operator yang berwenang dapat mencadangkan database dan menandai angkatan berdasarkan **ID** hasil audit. Jalankan di sesi interaktif `psql` agar baris yang berubah bisa diperiksa sebelum disimpan.
-
-```sql
-\set angkatan_id 'ISI_UUID_ANGKATAN_TERVERIFIKASI'
-BEGIN;
-UPDATE angkatan SET demo = true
-WHERE id = :'angkatan_id'::uuid AND NOT demo
-RETURNING id, nama, demo;
-```
-
-Periksa ID dan nama yang dikembalikan. Gunakan `COMMIT` untuk menyimpan atau `ROLLBACK` untuk membatalkan. Jalankan laporan ulang dan cocokkan CSV dari kelas penelitian. Untuk kelas dengan gabungan peserta asli dan contoh, catat peserta yang dikonfirmasi oleh pemilik data sebelum memutuskan penanganannya.
 
 ### Koreksi nilai
 
@@ -170,21 +73,14 @@ Persetujuan terdahulu tanpa versi dipertahankan sebagai riwayat lama. Peserta me
 ## Rilis untuk kelas penelitian
 
 1. Catat versi kode, operator, waktu, dan hasil [pengujian rilis](TESTING.md). Catat ketentuan penelitian yang dipakai oleh penanggung jawab kelas. Instruktur mengatur penutupan dan penghapusan data secara manual.
-2. Cadangkan PostgreSQL sebelum perubahan skema. DB operator menjalankan perubahan aditif, SQL RLS dan view, lalu build aplikasi. Simpan versi rilis sebelumnya untuk pemulihan layanan bila pemeriksaan gagal.
+2. Cadangkan MySQL sebelum perubahan skema. DB operator menjalankan perubahan aditif, view MySQL, lalu build aplikasi. Simpan versi rilis sebelumnya untuk pemulihan layanan bila pemeriksaan gagal.
 3. Masuk sebagai instruktur di URL HTTPS. Pilih **Kelola Konten**. Pastikan tiga modul, pretest, posttest, dan dua angket yang akan dipakai dalam penelitian sudah aktif sebelum angkatan dibuat. Angkatan memakai versi soal yang tersimpan saat dibuat.
 4. Buka **Peserta**, pilih **Buat Angkatan Baru**, isi jumlah peserta, lalu **Buat Angkatan dan Kode**. Simpan atau cetak kode akses sekali tampil melalui jalur yang disetujui. Jika perlu, tetapkan pengajar tambahan dari halaman **Peserta**.
 5. Sebelum membagikan kode, cek kartu akses, jumlah peserta, dan hasil yang masih kosong di **Ringkasan Angkatan**. Unduh CSV kelas dan cocokkan kode serta jumlah baris. Simpan bukti kesiapan kelas dengan akses terbatas.
 
-## Cadangan dan pemulihan PostgreSQL
+## Cadangan MySQL
 
-Operator menyimpan cadangan di penyimpanan terbatas sesuai masa simpan yang disahkan. Gunakan koneksi langsung yang dikelola operator. Isi variabel melalui penyimpanan rahasia atau konfigurasi shell yang disetujui.
-
-```bash
-pg_dump --format=custom --no-owner --file=sikatri-release.dump "$SIKATRI_BACKUP_SOURCE_URL"
-pg_restore --exit-on-error --single-transaction --no-owner --dbname="$SIKATRI_RESTORE_TEST_URL" sikatri-release.dump
-```
-
-Pulihkan ke database uji kosong yang terpisah. Siapkan peran PostgreSQL yang diperlukan oleh RLS sebelum pemulihan. Pemulihan memakai satu transaksi agar kegagalan membatalkan perubahan dari perintah tersebut. Cocokkan versi skema dan view, jumlah angkatan dan peserta, serta jumlah hasil tes final. Bandingkan kode peserta, nilai, instrumen asal, jawaban, nilai praktik dan catatan perbaikan untuk sampel yang disetujui. Catat waktu pemulihan dan lokasi cadangan. Backup PostgreSQL ini mencakup data aplikasi di database. Foto peserta berada di HP. Jalankan aplikasi dengan koneksi database tujuan. Buka URL HTTPS dan periksa login instruktur serta satu akun peserta uji, rapor, CSV, dan hak akses pengajar yang tidak ditugaskan. Cek juga ketersediaan akun Auth instruktur dan aset Storage pada lingkungan pemulihan.
+Cadangkan database dengan mysqldump --single-transaction dan arsipkan volume uploads saat perubahan aset dihentikan. Uji pemulihan pada MySQL 8.4 terpisah, lalu periksa akun, instrumen, hasil tes, rekap, dan file unggahan.
 
 ## Penutupan kelas dan penghapusan data
 

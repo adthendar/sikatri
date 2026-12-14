@@ -1,6 +1,8 @@
+import { z } from "zod";
+import { dataTambahan, eksporButir, kolomTambahan } from "@/lib/ekspor-penelitian";
 import { NextResponse } from "next/server";
 import { rekapInstruktur } from "@/lib/akses-instruktur";
-import { getInstrukturSession } from "@/lib/supabase-server";
+import { getInstrukturSession } from "@/lib/instruktur-server";
 
 interface RekapPesertaRow {
   kode_peserta: string;
@@ -50,17 +52,28 @@ const CSV_HEADERS = [
   "nilai_praktik",
   "versi_rubrik_praktik",
   "praktik_dinilai_at",
+  ...kolomTambahan,
 ] as const;
 
 function escapeCsvCell(value: string | number | boolean | null): string {
   if (value === null || value === undefined) return "";
   const raw = String(value);
   // Cegah formula injection saat dibuka di Excel
-  const safe = /^[=+\-@]/.test(raw) ? `'${raw}` : raw;
+  const safe = /^\s*[=+\-@]/.test(raw) ? `'${raw}` : raw;
   if (/[",\n\r]/.test(safe)) {
     return `"${safe.replace(/"/g, '""')}"`;
   }
   return safe;
+}
+
+function unduh(lines: string[], file: string) {
+  return new NextResponse(lines.join("\r\n"), {
+    headers: {
+      "Content-Type": "text/csv; charset=utf-8",
+      "Content-Disposition": `attachment; filename="${file}.csv"`,
+      "Cache-Control": "no-store",
+    },
+  });
 }
 
 export async function GET(request: Request) {
@@ -71,6 +84,15 @@ export async function GET(request: Request) {
     }
 
     const url = new URL(request.url);
+    const waktu = new Date();
+    if (url.searchParams.get("format") === "butir") {
+      const id = z.uuid().safeParse(url.searchParams.get("angkatanId"));
+      if (!id.success) return NextResponse.json({ error: "Pilih satu angkatan." }, { status: 400 });
+      const data = await eksporButir(session.instruktur.id, id.data);
+      if (!data) return NextResponse.json({ error: "Angkatan tidak ditemukan." }, { status: 404 });
+      const kolom = ["kode_peserta", "jenis_instrumen", "id_butir", "kompetensi_atau_dimensi", "jawaban", "benar", "instrumen_id"] as const;
+      return unduh([kolom.join(","), ...data.map(b => kolom.map(k => escapeCsvCell(b[k])).join(","))], "jawaban_per_butir");
+    }
     const filterAngkatan = url.searchParams.get("angkatan")?.trim();
 
     const rows = await rekapInstruktur<RekapPesertaRow>(session.instruktur.id, {
@@ -80,7 +102,13 @@ export async function GET(request: Request) {
 
     const lines: string[] = [CSV_HEADERS.join(",")];
 
+    const tambahan = await dataTambahan(session.instruktur.id, rows.map(r => r.kode_peserta), waktu);
     for (const row of rows) {
+      const detail = tambahan.get(row.kode_peserta);
+      if (!detail) continue;
+      if (Number(row.total_materi)) {
+        detail.persen_modul_dibuka = (Number(row.materi_dibuka) * 100 / Number(row.total_materi)).toFixed(2);
+      }
       const cells = [
         escapeCsvCell(row.kode_peserta),
         escapeCsvCell(row.angkatan),
@@ -124,20 +152,12 @@ export async function GET(request: Request) {
         escapeCsvCell(row.nilai_praktik),
         escapeCsvCell(row.versi_rubrik_praktik),
         escapeCsvCell(row.praktik_dinilai_at?.toISOString() ?? null),
+        ...kolomTambahan.map(k => escapeCsvCell(detail[k])),
       ];
       lines.push(cells.join(","));
     }
 
-    const csvContent = lines.join("\r\n");
-
-    return new NextResponse(csvContent, {
-      status: 200,
-      headers: {
-        "Content-Type": "text/csv; charset=utf-8",
-        "Content-Disposition": 'attachment; filename="rekap_peserta.csv"',
-        "Cache-Control": "no-store",
-      },
-    });
+    return unduh(lines, "rekap_peserta");
   } catch (error) {
     console.error("Error GET /instruktur/ekspor:", error);
     return NextResponse.json(

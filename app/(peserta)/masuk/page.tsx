@@ -100,7 +100,7 @@ export default function MasukTerpaduPage() {
               </span>
               <div className="text-xs leading-tight text-teks-redup">
                 <p className="font-semibold text-teks">UPT BLK Jember</p>
-                <p>Kejuruan Tata Kecantikan · Unit S.96KEC01.032.2</p>
+                <p>Kejuruan Tata Kecantikan · Unit S.96KEC01.081.2</p>
               </div>
             </div>
 

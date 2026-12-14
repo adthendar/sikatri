@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
-import { prisma } from "@/lib/prisma";
-import { createSupabaseServerClient } from "@/lib/supabase-server";
+import { clearInstrukturSessionCookie } from "@/lib/session";
+import { masukInstruktur } from "@/lib/instruktur-server";
 
 const loginSchema = z.object({
   email: z.string().trim().email("Format email tidak valid"),
@@ -14,9 +14,7 @@ export async function POST(request: Request) {
 
     // Mendukung logout via POST { action: "keluar" } selain DELETE
     if (body && typeof body === "object" && "action" in body && body.action === "keluar") {
-      const supabase = await createSupabaseServerClient();
-      await supabase.auth.signOut();
-      return NextResponse.json({ ok: true });
+      return DELETE();
     }
 
     const parsed = loginSchema.safeParse(body);
@@ -27,43 +25,7 @@ export async function POST(request: Request) {
       );
     }
 
-    const email = parsed.data.email.toLowerCase();
-    const supabase = await createSupabaseServerClient();
-
-    const { data, error } = await supabase.auth.signInWithPassword({
-      email,
-      password: parsed.data.password,
-    });
-
-    if (error || !data.user?.email) {
-      return NextResponse.json(
-        { error: "Email atau kata sandi instruktur tidak sesuai." },
-        { status: 401 }
-      );
-    }
-
-    // Pastikan email terdaftar di tabel instruktur (FR-90)
-    const instruktur = await prisma.instruktur.findFirst({
-      where: { authUserId: data.user.id },
-      select: {
-        id: true,
-        nama: true,
-        email: true,
-      },
-    });
-
-    if (!instruktur) {
-      await supabase.auth.signOut();
-      return NextResponse.json(
-        { error: "Akun ini tidak terdaftar sebagai instruktur Sikatri AR Lab." },
-        { status: 403 }
-      );
-    }
-
-    return NextResponse.json({
-      ok: true,
-      instruktur,
-    });
+    return await masukInstruktur(parsed.data.email, parsed.data.password);
   } catch (error) {
     console.error("Error POST /api/instruktur/auth:", error);
     return NextResponse.json(
@@ -74,15 +36,7 @@ export async function POST(request: Request) {
 }
 
 export async function DELETE() {
-  try {
-    const supabase = await createSupabaseServerClient();
-    await supabase.auth.signOut();
-    return NextResponse.json({ ok: true });
-  } catch (error) {
-    console.error("Error DELETE /api/instruktur/auth:", error);
-    return NextResponse.json(
-      { error: "Gagal keluar dari sesi instruktur." },
-      { status: 500 }
-    );
-  }
+  const response = NextResponse.json({ ok: true });
+  clearInstrukturSessionCookie(response);
+  return response;
 }

@@ -1,4 +1,4 @@
-import { Prisma, type JenisTes } from "@prisma/client";
+import { Prisma, type FormTes, type JenisTes } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { soalUntukPeserta, tesSatuPengiriman } from "@/lib/penilaian";
 
@@ -28,10 +28,30 @@ export async function siapkanInstrumenAngkatan(db: Prisma.TransactionClient, ang
   return db.instrumenTesAngkatan.findMany({ where: { angkatanId } });
 }
 
-export async function daftarTesUntukPeserta(angkatanId: string) {
-  const instrumen = await siapkanInstrumenAngkatan(prisma, angkatanId);
-  return instrumen.map(({ id, jenis, judul, deskripsi, durasiMenit, soalJson }) => ({
+// Fase menentukan label dan waktu. ID, isi dan kunci mengikuti bank yang ditugaskan.
+export async function instrumenPeserta(angkatanId: string, pesertaId: string) {
+  const peserta = await prisma.peserta.findUniqueOrThrow({
+    where: { id: pesertaId, angkatanId },
+    select: { formPretest: true },
+  });
+  const daftar = await siapkanInstrumenAngkatan(prisma, angkatanId);
+  return daftar.map(fase => {
+    const { jenis } = fase;
+    if (jenis !== "PRETEST" && jenis !== "POSTTEST") return { ...fase, form: null };
+    const awal = peserta.formPretest;
+    const form: FormTes = jenis === "PRETEST" ? awal : awal === "A" ? "B" : "A";
+    const sumber = form === "A" ? "PRETEST" : "POSTTEST";
+    const bank = daftar.find(item => item.jenis === sumber);
+    if (!bank) throw new Error("Kedua bank soal harus tersedia untuk pertukaran form.");
+    return { ...fase, id: bank.id, soalJson: bank.soalJson, form };
+  });
+}
+
+export async function daftarTesUntukPeserta(angkatanId: string, pesertaId: string) {
+  const instrumen = await instrumenPeserta(angkatanId, pesertaId);
+  return instrumen.map(({ id, jenis, form, judul, deskripsi, durasiMenit, soalJson }) => ({
     id,
+    form,
     jenis,
     judul,
     deskripsi,
@@ -45,6 +65,7 @@ export async function simpanHasilTes(input: {
   pesertaId: string;
   jenis: JenisTes;
   instrumenId: string;
+  form: FormTes | null;
   jawaban: Record<string, number>;
   nilai: { nilai: number; benar: number | null; totalSoal: number };
   waktu: Date;
@@ -53,10 +74,10 @@ export async function simpanHasilTes(input: {
   const kunci = { pesertaId, jenis };
 
   return prisma.$transaction(async (tx) => {
-    await tx.statusTes.createMany({ data: { ...kunci, dibukaAt: waktu }, skipDuplicates: true });
+    await tx.statusTes.createMany({ data: { ...kunci, form: input.form, dibukaAt: waktu }, skipDuplicates: true });
     await tx.statusTes.updateMany({
       where: { ...kunci, ...(tesSatuPengiriman(jenis) ? { selesaiAt: null, nilai: null } : {}) },
-      data: { ...nilai, selesaiAt: waktu, jawabanJson: jawaban, instrumenId },
+      data: { ...nilai, form: input.form, selesaiAt: waktu, jawabanJson: jawaban, instrumenId },
     });
     return tx.statusTes.findUniqueOrThrow({ where: { pesertaId_jenis: kunci } });
   });

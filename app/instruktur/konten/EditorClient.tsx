@@ -149,7 +149,7 @@ export function EditorClient({ targetId, awal, token, versiAwal, riwayatAwal, as
               {isi.data.soalJson.map((soal, indeks) => (
                 <fieldset key={soal.id} className="space-y-2 rounded-lg border border-garis p-4">
                   <legend className="px-1 text-sm font-semibold">{indeks + 1}. {"pertanyaan" in soal ? soal.pertanyaan : soal.pernyataan}</legend>
-                  {("opsi" in soal ? soal.opsi : ["Sangat tidak setuju", "Tidak setuju", "Netral", "Setuju", "Sangat setuju"])
+                  {("opsi" in soal ? soal.opsi : ["Sangat tidak setuju", "Tidak setuju", "Ragu-ragu", "Setuju", "Sangat setuju"])
                     .map((opsi, urutan) => <label key={urutan} className="flex min-h-[44px] items-center gap-2 text-sm">
                       <input type="radio" name={"pratinjau-" + soal.id} />{opsi}
                     </label>)}

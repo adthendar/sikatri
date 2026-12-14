@@ -10,16 +10,8 @@ const jalurGambar = /^[a-z0-9_-]+(?:\/[a-z0-9_-]+)*\.(?:png|jpe?g|webp|avif)$/i;
 
 export function urlContohDiizinkan(url: string) {
   if (url.startsWith("/materi/")) return jalurGambar.test(url.slice("/materi/".length));
-  try {
-    const aset = new URL(url);
-    const storage = new URL(process.env.NEXT_PUBLIC_SUPABASE_URL ?? "");
-    const awalan = "/storage/v1/object/public/sikatri/";
-    return aset.protocol === "https:" && aset.origin === storage.origin &&
-      !aset.username && !aset.password && !aset.search && !aset.hash &&
-      aset.pathname.startsWith(awalan) && jalurGambar.test(aset.pathname.slice(awalan.length));
-  } catch {
-    return false;
-  }
+  return url.startsWith("/uploads/") && jalurGambar.test(url.slice("/uploads/".length));
+
 }
 
 const tipeSoal = z.object({

@@ -19,7 +19,7 @@ Dikembangkan untuk pelatihan berbasis kompetensi kejuruan **Tata Kecantikan** di
   - **Tes dan Angket:** Pretest, Posttest, Angket Literasi Digital, dan Angket Efikasi Diri dapat diisi di Sikatri.
   - **Panduan & Tentang:** petunjuk penggunaan, tips pencahayaan, cara pasang PWA, dan pernyataan privasi.
 - **Dashboard Instruktur (Desktop-First & Responsif):**
-  - Login aman dengan **Supabase Auth** (terverifikasi pada tabel `instruktur`).
+  - Login aman dengan kata sandi lokal dan cookie sesi (terverifikasi pada tabel `instruktur`).
   - **Ringkasan Angkatan:** kartu KPI, filter angkatan, tabel dari view `rekap_peserta`, dan tombol **Unduh CSV** siap olah SPSS/Excel.
   - **Kelola Peserta:** buat angkatan, tambah siswa susulan hingga 50 per pengiriman, cetak kartu kode akses baru, reset kode, dan kelola penugasan pengajar serta log kelas.
   - **Kelola Konten:** pengaturan materi, tes, langkah praktik, dan preset AR. Editor menyediakan draf, pratinjau peserta, dan riwayat penerbitan.
@@ -36,82 +36,17 @@ Dikembangkan untuk pelatihan berbasis kompetensi kejuruan **Tata Kecantikan** di
 | Framework | Next.js 15 (App Router), React 19, TypeScript strict |
 | Tampilan | Tailwind CSS v4, `lucide-react`, `next/font/google` (Playfair Display & Plus Jakarta Sans) |
 | AR Wajah | `@mediapipe/tasks-vision` (Face Landmarker lokal di `public/models/`) + Canvas 2D |
-| Database & ORM | PostgreSQL (Supabase) + Prisma 6 |
-| Auth | Peserta: bcryptjs + JWT (`jose`), Instruktur: Supabase Auth (`@supabase/ssr`) |
-| Penyimpanan | Supabase Storage (bucket publik `sikatri` untuk aset PNG instruktur), IndexedDB (`idb-keyval`) untuk foto peserta |
+| Database & ORM | MySQL 8.4 + Prisma 6 |
+| Auth | Peserta: bcryptjs + JWT (`jose`), Instruktur: bcryptjs + JWT terpisah |
+| Penyimpanan | Volume Docker uploads, IndexedDB (`idb-keyval`) untuk foto peserta |
 | PWA & Offline | Serwist (`@serwist/next`, `app/sw.ts`), Web App Manifest (`app/manifest.ts`), antrean log offline (`lib/antrian-log.ts`) |
 | Pengujian | Playwright E2E + verifikasi keamanan RLS & privasi jaringan |
 
 ---
 
-## Pengaturan Lokal
+## Pengaturan lokal
 
-### 1. Prasyarat
-- Node.js 22 (`node -v`)
-- Proyek Supabase (PostgreSQL, Auth, Storage)
-
-### 2. Instalasi Dependensi
-```bash
-npm install
-```
-
-### 3. Konfigurasi Variabel Lingkungan
-Salin `.env.example` menjadi `.env` dan `.env.local`, lalu isi kredensial Supabase milikmu:
-
-```bash
-cp .env.example .env
-cp .env.example .env.local
-```
-
-Variabel yang diperlukan:
-- `DATABASE_URL` — koneksi pooled Supabase (port `6543`, akhiran `?pgbouncer=true`)
-- `DIRECT_URL` — koneksi langsung Supabase untuk migrasi (port `5432`)
-- `NEXT_PUBLIC_SUPABASE_URL` — URL proyek Supabase
-- `NEXT_PUBLIC_SUPABASE_ANON_KEY` — kunci publik anon Supabase (hanya untuk Auth instruktur)
-- `SUPABASE_SERVICE_ROLE_KEY` — kunci rahasia server (hanya untuk seeding dan unggah aset sikatri oleh instruktur)
-- `SESSION_SECRET` — string acak minimal 32 karakter untuk tanda tangan JWT sesi peserta
-
-### 4. Sinkronisasi Skema Database, RLS, View, dan Seed Awal
-```bash
-# 1. Generate Prisma Client & dorong skema tabel ke Supabase
-npx prisma generate
-npx prisma db push
-
-# 2. Aktifkan RLS di tabel aplikasi dan buat view rekap_peserta
-npx prisma db execute --file prisma/supabase_rls_and_view.sql --schema prisma/schema.prisma
-
-# 3. Isi data awal (idempoten)
-npx prisma db seed
-```
-
-Untuk mengisi materi, langkah praktik, preset AR, dan tes pada PostgreSQL uji tanpa akses Auth atau Storage Supabase, jalankan `npx prisma db seed -- --content-only` dengan `DATABASE_URL` mengarah ke database uji.
-
-### 5. Menjalankan Server Pengembangan
-```bash
-npm run dev
-```
-Buka `http://localhost:3000`.
-
-Untuk menguji kamera di HP melalui jaringan lokal (HTTPS diperlukan oleh `getUserMedia`):
-```bash
-npx next dev --experimental-https
-```
-
-Untuk menguji mode produksi lengkap termasuk **Service Worker PWA** dan mode offline:
-```bash
-npm run build
-npm run start
-```
-
----
-
-## Membuat akun dan angkatan
-
-Seed standar menyediakan konten bawaan. Untuk akun instruktur baru, isi `SEED_INSTRUKTUR_PASSWORD` minimal 12 karakter sebelum menjalankan seed. Setelah masuk sebagai instruktur, buka **Peserta** untuk membuat angkatan dan kode akses.
-
-Untuk menguji dengan data contoh, gunakan database demo terpisah dan ikuti bagian inisialisasi pada [panduan deploy](DOCKER_DEPLOY.md).
-
----
+Ikuti [panduan Docker Kiri dan migrasi MySQL](docs/PANDUAN-LOKAL-DAN-MIGRASI-SIKATRI.md). Aplikasi memakai port 3000 di laptop. Instruktur membuat kelas dan kode peserta melalui menu Peserta.
 
 ## Pemeriksaan Kualitas dan Pengujian
 
@@ -128,28 +63,6 @@ npm run build
 # Pengujian E2E Playwright (bila konfigurasi Playwright tersedia)
 npx playwright test
 ```
-
----
-
-## Panduan Deploy ke Vercel (Gratis / Hobby)
-
-1. **Dorong repositori ke GitHub** (pastikan `.env` dan `.env.local` **tidak** ikut ter-commit; keduanya sudah terdaftar di `.gitignore`).
-2. Buka [vercel.com](https://vercel.com), pilih **Add New Project**, lalu impor repositori GitHub `sikatri-ar-lab`.
-3. Pada bagian **Environment Variables**, tambahkan seluruh variabel dari `.env.example`:
-   - `DATABASE_URL`
-   - `DIRECT_URL`
-   - `NEXT_PUBLIC_SUPABASE_URL`
-   - `NEXT_PUBLIC_SUPABASE_ANON_KEY`
-   - `SUPABASE_SERVICE_ROLE_KEY`
-   - `SESSION_SECRET`
-4. Gunakan pengaturan build standar Next.js:
-   - **Build Command:** `npx prisma generate && npm run build`
-   - **Output Directory:** `.next`
-5. Klik **Deploy**. Vercel otomatis menyediakan HTTPS (syarat wajib kamera `getUserMedia` dan instalasi PWA di HP peserta).
-6. Setelah deploy berhasil:
-   - Buka URL produksi di Chrome Android.
-   - Uji login dengan akun kelas uji, buka **AR Studio**, dan coba tombol **Pasang di HP**.
-   - Masuk ke `/masuk` sebagai instruktur. Buka **Kelola Konten** untuk menyunting modul, instrumen, langkah praktik, dan preset AR.
 
 ---
 

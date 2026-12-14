@@ -4,7 +4,7 @@ import { JenisTes } from "@prisma/client";
 import { z } from "zod";
 import { evaluasiTercatat } from "@/lib/konten-types";
 import { prisma } from "@/lib/prisma";
-import { siapkanInstrumenAngkatan, simpanHasilTes } from "@/lib/instrumen-tes";
+import { instrumenPeserta, simpanHasilTes } from "@/lib/instrumen-tes";
 import { permintaanSesuaiPeserta } from "@/lib/cakupan-peserta";
 import { getPesertaSession } from "@/lib/session";
 import { nilaiInstrumen, tesSatuPengiriman } from "@/lib/penilaian";
@@ -70,14 +70,14 @@ export async function POST(request: Request) {
       return NextResponse.json({ ok: true, status: statusLama });
     }
 
-    const daftarInstrumen = await siapkanInstrumenAngkatan(prisma, session.angkatanId);
+    const daftarInstrumen = await instrumenPeserta(session.angkatanId, session.pesertaId);
     const instrumen = daftarInstrumen.find((item) => item.jenis === jenis);
     if (!instrumen) {
       return NextResponse.json({ error: "Evaluasi ini tidak aktif." }, { status: 400 });
     }
 
     if (!jawaban) {
-      await prisma.statusTes.createMany({ data: { ...kunci, dibukaAt: now }, skipDuplicates: true });
+      await prisma.statusTes.createMany({ data: { ...kunci, form: instrumen.form, instrumenId: instrumen.id, dibukaAt: now }, skipDuplicates: true });
       const status = await prisma.statusTes.findUniqueOrThrow({ where });
       return NextResponse.json({ ok: true, status });
     }
@@ -98,7 +98,7 @@ export async function POST(request: Request) {
     }
 
     const status = await simpanHasilTes({
-      ...kunci, instrumenId: instrumen.id, jawaban, nilai, waktu: now,
+      ...kunci, form: instrumen.form, instrumenId: instrumen.id, jawaban, nilai, waktu: now,
     });
     return NextResponse.json({ ok: true, status });
   } catch (error) {

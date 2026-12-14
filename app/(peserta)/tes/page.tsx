@@ -11,7 +11,7 @@ export default async function TesPage() {
   if (!persetujuanBerlaku(session)) redirect("/persetujuan");
 
   const [daftarTes, statusTes] = await Promise.all([
-    daftarTesUntukPeserta(session.angkatanId),
+    daftarTesUntukPeserta(session.angkatanId, session.pesertaId),
     prisma.statusTes.findMany({
       where: { pesertaId: session.pesertaId },
       select: {

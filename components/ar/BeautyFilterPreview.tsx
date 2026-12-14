@@ -166,11 +166,10 @@ export function BeautyFilterPreview({
       video: videoRef.current,
       landmarks: lm,
       cermin: stateRenderRef.current.cermin,
-      modeSintetis: isFakeCamera || modeSintetis,
     });
     setHasilScan(hasil);
     setTitikAuto(hasil.titik);
-  }, [isFakeCamera, modeSintetis, videoRef]);
+  }, [videoRef]);
 
   const handleAktifkanFilter = async () => {
     sudahAutoScanAwalRef.current = false;
@@ -223,7 +222,6 @@ export function BeautyFilterPreview({
                 video,
                 landmarks,
                 cermin: stateRenderRef.current.cermin,
-                modeSintetis: isFakeCamera || modeSintetis,
               });
               setHasilScan(scanAwal);
               setTitikAuto(scanAwal.titik);
@@ -467,8 +465,9 @@ export function BeautyFilterPreview({
                     aria-hidden="true"
                   />
                   <span>
-                    Auto-Scan: {hasilScan.jumlahKemerahan} merah,{" "}
-                    {hasilScan.jumlahGelap} area gelap
+                    {hasilScan.titik.length
+                      ? `Auto-Scan: ${hasilScan.jumlahKemerahan} merah, ${hasilScan.jumlahGelap} area gelap`
+                      : "Belum ada titik yang jelas. Coba cahaya lebih merata atau tambahkan titik manual di Studio AR."}
                   </span>
                 </span>
               )}

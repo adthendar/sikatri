@@ -356,7 +356,7 @@ export function RingkasanClient({ angkatanList, rekap, angkatanAwal }: Ringkasan
       <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between border-b border-garis pb-4">
         <div>
           <p className="text-xs font-bold uppercase tracking-wider text-utama">
-            Unit SKKNI S.96KEC01.032.2 · UPT BLK Jember
+            Unit SKKNI S.96KEC01.081.2 · UPT BLK Jember
           </p>
           <h1 className="mt-0.5 font-judul text-2xl sm:text-3xl font-bold text-teks">
             Ringkasan Angkatan
@@ -759,7 +759,7 @@ export function RingkasanClient({ angkatanList, rekap, angkatanAwal }: Ringkasan
               <CheckCircle2 className="h-5 w-5 shrink-0 mt-0.5" aria-hidden="true" />
               <p>
                 {analitik?.ringkasanKelas.pesertaSelesaiPosttest
-                  ? "Tidak ada penguatan teori atau penilaian praktik yang menunggu."
+                  ? "Tidak ada penguatan teori atau umpan balik latihan yang menunggu."
                   : "Belum ada hasil posttest atau checklist praktik lengkap untuk ditindaklanjuti."}
               </p>
             </div>
@@ -801,7 +801,7 @@ export function RingkasanClient({ angkatanList, rekap, angkatanAwal }: Ringkasan
                   <div className="flex flex-wrap items-center gap-2 text-xs font-semibold">
                     {siswa.statusTuntas === "PERLU_PENGUATAN" && <span>Teori perlu penguatan</span>}
                     {perluDinilaiPraktik(siswa.langkahSelesai, siswa.totalLangkah, siswa.nilaiPraktik) &&
-                      <span className="text-peringatan">Praktik menunggu nilai</span>}
+                      <span className="text-peringatan">Menunggu umpan balik latihan</span>}
                   </div>
 
                   {siswa.kelemahanKompetensi.length > 0 && (
@@ -860,7 +860,7 @@ export function RingkasanClient({ angkatanList, rekap, angkatanAwal }: Ringkasan
                 [
                   { id: "SEMUA", label: "Semua" },
                   { id: "PERLU_PENGUATAN", label: "Perlu Penguatan" },
-                  { id: "MENUNGGU_PRAKTIK", label: "Menunggu Nilai Praktik" },
+                  { id: "MENUNGGU_PRAKTIK", label: "Menunggu Umpan Balik Latihan" },
                   { id: "TUNTAS", label: "Tuntas" },
                   { id: "BELUM_SELESAI", label: "Belum" },
                 ] as const
@@ -1008,7 +1008,7 @@ export function RingkasanClient({ angkatanList, rekap, angkatanAwal }: Ringkasan
 
                       <td className="px-3 py-3.5">
                         <StatusKetuntasanBadge status={statusTuntas} />
-                        {menungguPraktik && <p className="mt-1 text-xs font-semibold text-peringatan">Praktik menunggu nilai</p>}
+                        {menungguPraktik && <p className="mt-1 text-xs font-semibold text-peringatan">Menunggu umpan balik latihan</p>}
                       </td>
 
                       <td className="px-3 py-3.5">
@@ -1136,7 +1136,7 @@ export function RingkasanClient({ angkatanList, rekap, angkatanAwal }: Ringkasan
                     </p>
                   )}
                   <p className="mt-1 text-xs text-teks-redup">
-                    Praktik pada model{" "}
+                    Umpan balik latihan{" "}
                     {(raporDiag?.nilaiPraktik ?? raporRekap?.nilai_praktik) != null
                       ? (raporDiag?.nilaiPraktik ?? raporRekap?.nilai_praktik) + "/100"
                       : "belum dinilai"}

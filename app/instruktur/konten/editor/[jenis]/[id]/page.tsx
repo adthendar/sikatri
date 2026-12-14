@@ -2,7 +2,7 @@ import { readdir } from "node:fs/promises";
 import { join } from "node:path";
 import { notFound, redirect } from "next/navigation";
 import { z } from "zod";
-import { getInstrukturSession } from "@/lib/supabase-server";
+import { getInstrukturSession } from "@/lib/instruktur-server";
 import { bacaEditor, GalatEditor } from "@/lib/penerbitan-konten";
 import type { AngketEditor, MateriEditor, TesPilihanEditor } from "@/lib/editor-konten";
 import { InstrukturShell } from "../../../../_components/InstrukturShell";

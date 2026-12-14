@@ -10,6 +10,7 @@ import {
   Check,
 } from "lucide-react";
 import { Header } from "@/components/ui/Header";
+import { InformasiPenelitian } from "@/components/ui/InformasiPenelitian";
 import { Card } from "@/components/ui/Card";
 
 const TAHAPAN_AR = [
@@ -70,7 +71,7 @@ export default function PanduanPage() {
           </h1>
           <p className="mt-1 text-sm text-teks-redup">
             Ikuti panduan berikut untuk mempraktikkan simulasi Rias Wajah
-            Sikatri (korektif kelainan kulit wajah) secara akurat di HP atau
+            Sikatri (korektif kelainan kulit wajah) di HP atau
             laptop.
           </p>
         </div>
@@ -79,11 +80,11 @@ export default function PanduanPage() {
           <h2 className="font-judul text-lg font-bold text-teks">Urutan belajar</h2>
           <ol className="list-decimal space-y-2 pl-5 text-sm leading-relaxed text-teks-redup">
             <li>Di <strong className="text-teks">Masuk</strong>, isi kode peserta dan kode akses dari instruktur. Baca persetujuan sebelum melanjutkan.</li>
-            <li>Buka <strong className="text-teks">Tes</strong>, lalu kerjakan pretest sebelum memulai materi.</li>
+            <li>Buka <strong className="text-teks">Tes</strong>, lalu selesaikan angket literasi digital, angket efikasi diri, dan pretest. Materi, Studio AR, dan praktik terkunci sampai ketiganya selesai.</li>
             <li>Buka <strong className="text-teks">Materi</strong>. Pelajari bab sesuai urutan dan jawab kuis singkat.</li>
             <li>Ketuk <strong className="text-teks">Coba Tahap di AR</strong> dari panduan tahap, lalu pilih <strong className="text-teks">Buka Kamera</strong>.</li>
             <li>Buka <strong className="text-teks">Praktik</strong>, ikuti tugas pada model, lalu centang langkah yang sudah dilakukan. Instruktur menilai hasil praktik.</li>
-            <li>Kembali ke <strong className="text-teks">Tes</strong> untuk mengerjakan posttest setelah praktik. Isi angket sesuai arahan instruktur.</li>
+            <li>Kembali ke <strong className="text-teks">Tes</strong> untuk mengerjakan posttest setelah praktik.</li>
           </ol>
         </Card>
 
@@ -179,7 +180,7 @@ export default function PanduanPage() {
                 <Sun className="h-6 w-6" aria-hidden="true" />
               </div>
               <h2 className="font-judul text-lg font-bold text-teks">
-                Tips Supaya AR Akurat
+                Tips agar wajah terdeteksi
               </h2>
             </div>
 
@@ -249,6 +250,10 @@ export default function PanduanPage() {
                 lalu konfirmasi <strong className="text-teks">Instal</strong>.
               </li>
             </ol>
+          </Card>
+          <Card padding="md" className="space-y-2">
+            <h2 className="font-bold">Privasi dan penelitian</h2>
+            <InformasiPenelitian kontak={process.env.SIKATRI_KONTAK_DATA?.trim()} />
           </Card>
         </div>
       </main>

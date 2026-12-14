@@ -208,31 +208,25 @@ Pada paket sebelumnya, foto lokal mengikuti rasio kamera 4:3 meski pratinjau tel
 
 ## Menyiapkan satu angkatan uji
 
-Gunakan PostgreSQL kosong bernama `sikatri_test` pada loopback dan Auth tiruan. Fixture menolak database lain atau database yang sudah berisi akun. Satu kali penyiapan cukup untuk menjalankan ulang Playwright. Setiap skenario membuat kode angkatan baru. Buat build baru saat berpindah ke database uji lain supaya paket uji memakai cache konten yang sesuai.
+Gunakan MySQL 8.4 kosong bernama `sikatri_test` pada loopback. Akun uji memakai autentikasi lokal. Fixture menolak database lain atau database yang sudah berisi akun. Satu kali penyiapan cukup untuk menjalankan ulang Playwright. Setiap skenario membuat kode angkatan baru. Buat build baru saat berpindah ke database uji lain supaya paket uji memakai cache konten yang sesuai.
 
 Contoh penyiapan dari terminal Bash dengan Docker pada host yang sama dengan Node.js.
 
 ```bash
-docker run --rm -d --name sikatri-e2e-db -p 127.0.0.1:55439:5432 \
-  -e POSTGRES_PASSWORD=sikatri_test_local -e POSTGRES_DB=sikatri_test postgres:16-alpine
-docker exec sikatri-e2e-db pg_isready -U postgres -d sikatri_test
-export DATABASE_URL=postgresql://postgres:sikatri_test_local@127.0.0.1:55439/sikatri_test
+docker run --rm -d --name sikatri-e2e-db -p 127.0.0.1:55439:3306 \
+  -e MYSQL_RANDOM_ROOT_PASSWORD=yes -e MYSQL_USER=tes -e MYSQL_PASSWORD=sikatri_test_local \
+  -e MYSQL_DATABASE=sikatri_test mysql:8.4
+export DATABASE_URL=mysql://tes:sikatri_test_local@127.0.0.1:55439/sikatri_test
 export DIRECT_URL="$DATABASE_URL"
-export NEXT_PUBLIC_SUPABASE_URL=http://127.0.0.1:55441
-export NEXT_PUBLIC_SUPABASE_ANON_KEY=local-editor-auth-mock
-export SUPABASE_SERVICE_ROLE_KEY=
 export SESSION_SECRET=verifikasi-sikatri-editor-lokal-2026
-
-npx prisma db push
-docker exec sikatri-e2e-db psql -X -v ON_ERROR_STOP=1 -U postgres -d sikatri_test \
-  -c 'CREATE ROLE anon; CREATE ROLE authenticated; CREATE ROLE service_role;'
-docker exec -i sikatri-e2e-db psql -X -v ON_ERROR_STOP=1 -U postgres -d sikatri_test \
-  < prisma/supabase_rls_and_view.sql
+export COOKIE_SECURE=false
+# Tunggu sampai MySQL siap menerima koneksi pada port 3306.
+npx prisma migrate deploy
 npx prisma db seed -- --content-only
 npx tsx tests/e2e-fixture.ts seed
 ```
 
-Jalankan `npx tsx tests/e2e-fixture.ts auth` di terminal terpisah. Di terminal yang memuat variabel uji di atas, jalankan build dan server lokal.
+Di terminal yang memuat variabel uji di atas, jalankan build dan server lokal.
 
 ```bash
 npm run build
@@ -241,11 +235,11 @@ cp -a .next/static .next/standalone/.next/
 HOSTNAME=127.0.0.1 PORT=3107 node .next/standalone/server.js
 ```
 
-Dari terminal browser, jalankan `npx playwright test`. Jika Chromium Playwright belum terpasang, gunakan `npx playwright install chromium`. Variabel `SIKATRI_E2E_BROWSER` dapat menunjuk ke executable Edge lokal. Untuk instalasi Docker pada host Windows dengan Node.js di WSL, pastikan PostgreSQL dapat dijangkau dari loopback distro sebelum menjalankan seed. Hentikan server uji, Auth tiruan, dan kontainer ketika pengujian selesai. Trace kegagalan tersedia pada `test-results`.
+Dari terminal browser, jalankan `npx playwright test`. Jika Chromium Playwright belum terpasang, gunakan `npx playwright install chromium`. Variabel `SIKATRI_E2E_BROWSER` dapat menunjuk ke executable Edge lokal. Untuk instalasi Docker pada host Windows dengan Node.js di WSL, pastikan MySQL dapat dijangkau dari loopback distro sebelum menjalankan seed. Hentikan server uji dan kontainer ketika pengujian selesai. Trace kegagalan tersedia pada `test-results`.
 
 ### Menjalankan uji unit dan integrasi
 
-Jalankan dari root proyek dengan dependensi lokal terpasang. Untuk integrasi HTTP, siapkan server standalone dan PostgreSQL sementara dari prosedur di atas, termasuk RLS dan seed konten. Gunakan URL aplikasi dan database di loopback.
+Jalankan dari root proyek dengan dependensi lokal terpasang. Untuk integrasi HTTP, siapkan server standalone dan MySQL sementara dari prosedur di atas, termasuk migrasi dan seed konten. Gunakan URL aplikasi dan database di loopback.
 
 ```bash
 node --import tsx --test tests/*.unit.ts
@@ -259,23 +253,9 @@ SIKATRI_TEST_BASE_URL=http://127.0.0.1:3107 node --import tsx --test --test-conc
 Untuk menguji seed dan editor, jalankan tesnya masing-masing pada skema kosong karena kedua pengujian membuat data sendiri. Editor memasukkan satu bank soal dan akan berbenturan dengan bank soal dari seed konten.
 
 ```bash
-for pasangan in seed_qc:seed editor_qc:editor-konten; do
-  skema="${pasangan%%:*}"
-  tes="${pasangan#*:}"
-  url="postgresql://postgres:sikatri_test_local@127.0.0.1:55439/sikatri_test?schema=$skema"
-  DATABASE_URL="$url" DIRECT_URL="$url" npx prisma db push &&
-    DATABASE_URL="$url" DIRECT_URL="$url" node --import tsx --test "tests/$tes.integration.ts" || exit 1
-done
-```
-
-Untuk mengulang audit SQL pada kontainer uji, salin fixture dan skrip yang dipanggilnya ke direktori sementara. Fixture menjalankan pemeriksaan pada tabel sementara.
-
-```bash
-docker exec sikatri-e2e-db mkdir -p /tmp/audit-sikatri/prisma /tmp/audit-sikatri/tests
-docker cp prisma/audit-demo-warisan.sql sikatri-e2e-db:/tmp/audit-sikatri/prisma/
-docker cp tests/audit-demo-warisan.integration.sql sikatri-e2e-db:/tmp/audit-sikatri/tests/
-docker exec sikatri-e2e-db psql -X -v ON_ERROR_STOP=1 -U postgres -d sikatri_test \
-  -f /tmp/audit-sikatri/tests/audit-demo-warisan.integration.sql
+# Jalankan masing-masing perintah di database uji terpisah setelah prisma migrate deploy.
+node --import tsx --test tests/seed.integration.ts
+node --import tsx --test tests/editor-konten.integration.ts
 ```
 
 ## Audit asal gambar contoh materi
