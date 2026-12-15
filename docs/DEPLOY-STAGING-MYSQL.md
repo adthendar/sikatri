@@ -7,7 +7,10 @@ Panduan ini untuk server yang masih menjalankan versi Supabase (commit `c2c1b0e`
 ```bash
 cd ~/sikatri
 cp .env ~/sikatri-env-supabase.bak
+grep SIKATRI_HOST_PORT ~/sikatri-env-supabase.bak
 ```
+
+Catat port yang tampil. Reverse proxy atau Cloudflare Tunnel di server mengarah ke port ini, sehingga `.env` baru harus memakai port yang sama. Staging `sikatri.ptrck.my.id` memakai `3100`.
 
 ## 2. Hentikan dan hapus kontainer lama
 
@@ -47,7 +50,7 @@ DIRECT_URL=mysql://sikatri:$DB_PASS@sikatri-mysql:3306/sikatri
 SIKATRI_MYSQL_PORT=3307
 SEED_INSTRUKTUR_PASSWORD=$ADMIN_PASS
 SESSION_SECRET=$SESSION
-SIKATRI_HOST_PORT=3000
+SIKATRI_HOST_PORT=3100
 COOKIE_SECURE=true
 SIKATRI_VERSI_PERSETUJUAN=sikatri-2026-12-v2
 SIKATRI_KONTAK_DATA=
@@ -82,7 +85,7 @@ echo '/swapfile none swap sw 0 0' | sudo tee -a /etc/fstab
 ```bash
 sudo docker compose ps -a
 sudo docker compose logs init | tail -5
-curl -s http://127.0.0.1:3000/api/kesehatan
+curl -s http://127.0.0.1:3100/api/kesehatan
 ```
 
 Hasil yang benar:
@@ -90,8 +93,7 @@ Hasil yang benar:
 - `init` berstatus `Exited (0)`, dan lognya diakhiri `The seed command has been executed`.
 - `web` dan `sikatri-mysql` berstatus `healthy`.
 - `curl` menjawab `{"siap":true}`.
-
-Aplikasi tetap terpasang di `127.0.0.1:3000` seperti versi lama, sehingga reverse proxy (Nginx atau Caddy) yang sudah ada tidak perlu diubah.
+- Alamat publik terbuka. Bila Cloudflare menampilkan galat 502 atau 1033, periksa `sudo docker logs --tail 20 sikatri-cloudflared`. Pesan `connection refused` ke `127.0.0.1:PORT` berarti `SIKATRI_HOST_PORT` di `.env` berbeda dengan port tujuan tunnel. Samakan lalu jalankan `sudo docker compose up -d`.
 
 ## 7. Masuk
 
@@ -113,7 +115,7 @@ Proyek Supabase lama boleh dihapus dari dashboard Supabase bila datanya memang h
 cd ~/sikatri
 git pull origin main
 sudo docker compose up -d --build
-curl -s http://127.0.0.1:3000/api/kesehatan
+curl -s http://127.0.0.1:3100/api/kesehatan
 ```
 
 Jangan menjalankan `docker compose down -v` pada pembaruan biasa. Opsi `-v` menghapus volume database beserta seluruh data penelitian.
