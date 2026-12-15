@@ -7,6 +7,7 @@ Sikatri adalah aplikasi web untuk belajar rias wajah korektif di UPT BLK Jember.
 - [Backlog](BACKLOG-SIKATRI.md) memuat 18 tiket, keputusan produk, dan progres.
 - [Panduan proyek](../README.md) memuat pemasangan, konfigurasi kelas dan konten.
 - [Panduan lokal dan migrasi MySQL](PANDUAN-LOKAL-DAN-MIGRASI-SIKATRI.md) memuat cara membuka aplikasi dengan MySQL dan mengganti instrumen yang sudah terbit.
+- [Deploy staging dari Supabase ke MySQL](DEPLOY-STAGING-MYSQL.md) memuat langkah pull, `.env` baru, build dan pemeriksaan di server.
 - [Pengujian dan pilot](../TESTING.md) memuat bukti uji dan langkah pengujian dengan HP asli.
 - [Rilis dan pemulihan](../DOCKER_DEPLOY.md) memuat HTTPS, pencadangan dan pemulihan.
 - [Kamus CSV](CSV-REKAP-SIKATRI.md) memuat kolom dan dasar perhitungan.
