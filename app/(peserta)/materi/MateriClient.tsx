@@ -1,5 +1,6 @@
 "use client";
 
+import { JUDUL_UNIT_SKKNI, KODE_UNIT_SKKNI } from "@/lib/unit-skkni";
 import { kepalaPermintaanPeserta } from "@/lib/cakupan-peserta";
 import { usePesertaId } from "@/components/ui/CakupanPeserta";
 
@@ -109,7 +110,7 @@ export function MateriClient({ daftarMateri }: MateriClientProps) {
         <div className="flex flex-col gap-2 sm:flex-row sm:items-end sm:justify-between border-b border-garis pb-4">
           <div>
             <p className="text-xs font-bold uppercase tracking-wider text-utama">
-              Unit S.96KEC01.081.2 · Rias Wajah Sikatri
+              Unit {KODE_UNIT_SKKNI} · {JUDUL_UNIT_SKKNI}
             </p>
             <h1 className="mt-1 font-judul text-2xl sm:text-3xl font-bold text-teks">
               Modul Materi Interaktif

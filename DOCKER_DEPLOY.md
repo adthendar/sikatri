@@ -37,7 +37,7 @@ server {
 
 ### Penugasan pengajar dan data demo
 
-Pemilik angkatan membuka **Instruktur / Peserta**, memilih angkatan, lalu menggunakan **Pengajar tambahan** untuk memberi atau mencabut akses instruktur terdaftar. Ringkasan dan CSV penelitian mengecualikan angkatan yang ditandai demo serta akun validator lama DEMO-01. Sebelum ekspor penelitian, pemilik data perlu meninjau angkatan lama yang berasal dari seed sebelumnya dan mengonfirmasi statusnya dari sumber data kelas. Angkatan baru mulai tanpa aktivitas contoh.
+Pemilik angkatan membuka **Instruktur / Peserta**, memilih angkatan, lalu menggunakan **Pengajar tambahan** untuk memberi atau mencabut akses instruktur terdaftar. Ringkasan dan CSV penelitian mengecualikan angkatan berjenis demo dan uji coba. Pengecualian ditentukan oleh jenis angkatan, bukan kode peserta. Sebelum ekspor penelitian, pemilik data perlu meninjau angkatan lama yang berasal dari seed sebelumnya dan mengonfirmasi statusnya dari sumber data kelas. Angkatan baru mulai tanpa aktivitas contoh.
 
 
 ### Menambah peserta susulan

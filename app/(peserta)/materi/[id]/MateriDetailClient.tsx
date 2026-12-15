@@ -225,16 +225,16 @@ export function MateriDetailClient({ materi, pratinjau = false }: { materi: Mate
             </section>
 
             <section
-              aria-label="Coba Filter Hasil Jadi (Beauty Preview)"
+              aria-label="Lihat hasil jadi"
               className="rounded-xl border border-utama/35 bg-permukaan p-5 sm:p-6 space-y-4"
             >
               <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between border-b border-garis pb-4">
                 <div className="space-y-1">
                   <p className="text-xs font-semibold text-utama">
-                    Beauty Preview · Hasil Jadi Bab {materi.urutan}
+                    Hasil jadi bab {materi.urutan}
                   </p>
                   <h2 className="font-judul text-xl sm:text-2xl font-bold text-teks">
-                    Coba Filter Hasil Jadi (Beauty Preview)
+                    Lihat hasil jadi di wajahmu
                   </h2>
                   <p className="text-sm text-teks-redup leading-relaxed max-w-2xl">
                     {studioVisual.beautyDescription}

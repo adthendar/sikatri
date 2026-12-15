@@ -52,10 +52,10 @@ export const VISUAL_BAB_STUDIO = {
     imageSrc: "/materi/before-after-bab3-final.jpg",
     alt: "Perbandingan sebelum dan sesudah rias wajah sikatri lengkap dengan shading, highlight, dan bedak",
     caption:
-      "Perbandingan Sebelum & Sesudah Rias Wajah Sikatri Lengkap (Shading, Highlight, Bedak)",
+      "Perbandingan Sebelum & Sesudah Merias Wajah Sikatri Lengkap (Shading, Highlight, Bedak)",
     stageTag: "Tahap 4–6 · Shading, Highlight & Bedak",
     preset: "full-beauty",
-    beautyTitle: "Filter Hasil Jadi Rias Wajah Sikatri Lengkap",
+    beautyTitle: "Filter Hasil Jadi Merias Wajah Sikatri Lengkap",
     beautyDescription:
       "Pratinjau hasil akhir rias wajah korektif penuh dengan dimensi shading lembut, highlight alami, dan penguncian bedak halus.",
     referenceLabel: "Bacaan Tambahan: Teknik Contour, Highlight & Setting",

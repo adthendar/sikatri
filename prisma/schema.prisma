@@ -76,6 +76,7 @@ model Angkatan {
   nama           String     // contoh: "Rias Wajah Angkatan 1 Tahun 2027"
   kejuruan       String     @default("Tata Kecantikan")
   lokasi         String     @default("UPT BLK Jember")
+  // Default harus sama dengan prisma/unit-skkni.ts
   kodeUnit       String     @default("S.96KEC01.081.2") @map("kode_unit")
   judulUnit      String     @default("Merias Wajah Sikatri") @map("judul_unit")
   tanggalMulai   DateTime?  @map("tanggal_mulai") @db.Date

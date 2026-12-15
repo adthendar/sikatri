@@ -1,6 +1,6 @@
 # STACK Teknologi: Sikatri AR Lab
 
-Dokumen ini menyimpan rancangan teknis awal. Gunakan [FSD aktif](FSD_Sikatri_AR_Lab.md), [panduan proyek](../README.md), dan [panduan rilis](../DOCKER_DEPLOY.md) untuk pekerjaan saat ini.
+Dokumen ini menyimpan rancangan teknis awal. Sejak Desember 2026 database memakai **MySQL 8.4** di Docker dan login instruktur memakai kata sandi lokal, bukan Supabase. Gunakan [FSD aktif](FSD_Sikatri_AR_Lab.md), [panduan proyek](../README.md), dan [panduan rilis](../DOCKER_DEPLOY.md) untuk pekerjaan saat ini.
 
 **Versi:** pakai versi stabil terbaru dari tiap paket saat proyek dibuat, lalu kunci di `package-lock.json`. Jangan memakai versi beta atau canary.
 

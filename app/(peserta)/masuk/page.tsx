@@ -1,5 +1,6 @@
 "use client";
 
+import { JUDUL_UNIT_SKKNI, KODE_UNIT_SKKNI } from "@/lib/unit-skkni";
 import React, { useState } from "react";
 import Image from "next/image";
 import {
@@ -100,7 +101,7 @@ export default function MasukTerpaduPage() {
               </span>
               <div className="text-xs leading-tight text-teks-redup">
                 <p className="font-semibold text-teks">UPT BLK Jember</p>
-                <p>Kejuruan Tata Kecantikan · Unit S.96KEC01.081.2</p>
+                <p>Kejuruan Tata Kecantikan · Unit {KODE_UNIT_SKKNI}</p>
               </div>
             </div>
 
@@ -109,7 +110,7 @@ export default function MasukTerpaduPage() {
             </h1>
 
             <p className="text-sm leading-relaxed text-teks-redup max-w-md">
-              Media pembelajaran dan simulasi AR Rias Wajah Sikatri (korektif 8
+              Media pembelajaran dan simulasi AR {JUDUL_UNIT_SKKNI} (korektif 8
               tahap) untuk pelatihan Tata Kecantikan. Memuat modul materi,
               simulasi kamera lokal, panduan praktik, dan evaluasi kelas.
             </p>

@@ -2,6 +2,7 @@
 
 import { useState, useRef, useCallback, useEffect } from "react";
 import type { FaceLandmarker } from "@mediapipe/tasks-vision";
+import { MODE_UJI } from "@/lib/mode-uji";
 import {
   type TitikLandmark,
   buatLandmarkWajahSintetis,
@@ -113,13 +114,19 @@ export function useFaceLandmarker(): UseFaceLandmarkerResult {
       sedangMemuatRef.current = false;
       return true;
     } catch {
-      // Pada lingkungan pengujian headless tanpa akselerasi WebGL/WASM, aktifkan fallback sintetis
-      setModeSintetis(true);
-      setPersenMemuat(100);
-      setTeksStatusMemuat("AR siap digunakan");
-      setStatusModel("siap");
       sedangMemuatRef.current = false;
-      return true;
+      // Wajah sintetis hanya untuk build uji headless. Produksi tidak boleh memakai wajah palsu.
+      if (MODE_UJI) {
+        setModeSintetis(true);
+        setPersenMemuat(100);
+        setTeksStatusMemuat("AR siap digunakan");
+        setStatusModel("siap");
+        return true;
+      }
+      setPersenMemuat(0);
+      setTeksStatusMemuat("Mesin deteksi wajah gagal dimuat. Periksa koneksi internet lalu coba lagi.");
+      setStatusModel("galat");
+      return false;
     }
   }, []);
 
@@ -208,11 +215,12 @@ export function useFaceLandmarker(): UseFaceLandmarkerResult {
       }
 
       const paksaTestFace =
+        MODE_UJI &&
         typeof window !== "undefined" &&
         (window.__SIKATRI_TEST_FACE__ === true ||
           new URLSearchParams(window.location.search).get("testFace") === "1");
 
-      if (modeSintetis || izinkanFallbackSintetis || paksaTestFace) {
+      if (MODE_UJI && (modeSintetis || izinkanFallbackSintetis || paksaTestFace)) {
         return buatLandmarkWajahSintetis(ts);
       }
 

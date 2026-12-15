@@ -69,7 +69,7 @@ Sikatri AR Lab mendukung pelatihan Tata Kecantikan di UPT BLK Jember dan penelit
 
 Tema studio rias ditujukan untuk peserta Gen Z. Prioritaskan contoh visual dan satu tindakan belajar berikutnya. Sediakan keadaan awal, memuat, kosong, gagal, offline, izin ditolak, dan pelacakan pulih. Dalam latihan, tempatkan instruksi dan nomor tahap agar mudah dibaca sambil menjaga zona wajah tetap terlihat. Dasar visual ada di [app/globals.css](../app/globals.css).
 
-Next.js App Router menjalankan halaman dan API. PostgreSQL menyimpan konten, kelas, peserta, persetujuan, progres, sesi AR, instrumen, jawaban, hasil dan rubrik. Supabase Auth menangani login instruktur. MediaPipe, Canvas dan WebGL memproses wajah di perangkat. Foto ada di IndexedDB. Serwist mendukung pemasangan dan penggunaan offline. Lihat [skema Prisma](../prisma/schema.prisma), [aturan RLS dan view rekap](../prisma/supabase_rls_and_view.sql), [kamus CSV](CSV-REKAP-SIKATRI.md), dan [panduan rilis](../DOCKER_DEPLOY.md).
+Next.js App Router menjalankan halaman dan API. MySQL 8.4 menyimpan konten, kelas, peserta, persetujuan, progres, sesi AR, instrumen, jawaban, hasil dan rubrik. Login instruktur memakai kata sandi lokal yang di-hash. MediaPipe, Canvas dan WebGL memproses wajah di perangkat. Foto ada di IndexedDB. Serwist mendukung pemasangan dan penggunaan offline. Lihat [skema Prisma](../prisma/schema.prisma), [migrasi dan view rekap](../prisma/migrations/), [kamus CSV](CSV-REKAP-SIKATRI.md), dan [panduan rilis](../DOCKER_DEPLOY.md).
 
 ## Pengujian dan penerimaan
 

@@ -35,15 +35,18 @@ export async function instrumenPeserta(angkatanId: string, pesertaId: string) {
     select: { formPretest: true },
   });
   const daftar = await siapkanInstrumenAngkatan(prisma, angkatanId);
-  return daftar.map(fase => {
+  type FasePeserta = (typeof daftar)[number] & { form: FormTes | null };
+  return daftar.flatMap((fase): FasePeserta[] => {
     const { jenis } = fase;
-    if (jenis !== "PRETEST" && jenis !== "POSTTEST") return { ...fase, form: null };
+    if (jenis !== "PRETEST" && jenis !== "POSTTEST") return [{ ...fase, form: null }];
     const awal = peserta.formPretest;
     const form: FormTes = jenis === "PRETEST" ? awal : awal === "A" ? "B" : "A";
     const sumber = form === "A" ? "PRETEST" : "POSTTEST";
     const bank = daftar.find(item => item.jenis === sumber);
-    if (!bank) throw new Error("Kedua bank soal harus tersedia untuk pertukaran form.");
-    return { ...fase, id: bank.id, soalJson: bank.soalJson, form };
+    // Bank pasangan belum aktif: fase ini ditunda (tidak tampil) agar angket tetap dapat diisi
+    // dan peserta tidak mengerjakan form yang salah.
+    if (!bank) return [];
+    return [{ ...fase, id: bank.id, soalJson: bank.soalJson, form }];
   });
 }
 

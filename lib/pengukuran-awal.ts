@@ -16,12 +16,12 @@ export const alasanTerkunci = cache(async (pesertaId: string) => {
   const peserta = await prisma.peserta.findUnique({
     where: { id: pesertaId },
     select: {
-      kodePeserta: true,
       angkatan: { select: { demo: true, jenisAngkatan: true } },
       statusTes: { where: { selesaiAt: { not: null } }, select: { jenis: true } },
     },
   });
-  if (peserta?.angkatan.demo || peserta?.angkatan.jenisAngkatan === "DEMO" || peserta?.kodePeserta === "DEMO-01") return null;
+  // Pengecualian hanya berdasarkan jenis angkatan, bukan kode peserta, agar peserta penelitian tidak lolos karena kodenya.
+  if (peserta?.angkatan.demo || peserta?.angkatan.jenisAngkatan === "DEMO") return null;
   const selesai = new Set(peserta?.statusTes.map(({ jenis }) => jenis));
   const kurang = syarat.filter(([jenis]) => !selesai.has(jenis)).map(([, nama]) => nama);
   return kurang.length ? `Selesaikan ${new Intl.ListFormat("id").format(kurang)} di menu Tes.` : null;

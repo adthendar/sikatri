@@ -24,11 +24,8 @@
 }
 
 /* Tema gelap pratinjau kamera Studio AR. */
-.ar-studio-dark {
-  color-scheme: dark;
-  color: #F8FAFC;
-  accent-color: #EA9DB5;
-  --warna-fokus: #FFD0DF;
+.ar-studio {
+  accent-color: var(--warna-utama);
 }
 
 @theme inline {

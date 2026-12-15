@@ -97,7 +97,7 @@ test("API menolak penyelesaian modul kosong dan mengabaikan pengiriman ulang pro
     assert.equal(halamanKosong.status, 200);
     const html = await halamanKosong.text();
     assert.match(html, /Isi modul sedang disiapkan/);
-    assert.doesNotMatch(html, /Tandai Modul Selesai|Uji Pemahaman Modul|Coba Filter Hasil Jadi/);
+    assert.doesNotMatch(html, /Tandai Modul Selesai|Uji Pemahaman Modul|Lihat hasil jadi di wajahmu/);
 
     const idMateri = randomUUID();
     await Promise.all([
@@ -121,9 +121,17 @@ test("API menolak penyelesaian modul kosong dan mengabaikan pengiriman ulang pro
       kirim("/api/ar/sesi", { action: "mulai", idLokal: sesiId }),
     ]);
     const koreksi = ["TAMBAH_TITIK_MANUAL", "GESER_TITIK", "HAPUS_TITIK", "SCAN_ULANG"];
-    await kirim("/api/ar/sesi", { action: "event", sesiId, events: [
-      { tipe: "GESER_TITIK", data: { sumber: "manual", x: 0.2 } },
-    ] }, randomUUID(), "POST", 400);
+    // Event berkoordinat dibuang (tidak disimpan), tanpa menahan event valid lain di batch yang sama.
+    const tolak = await fetch(new URL("/api/ar/sesi", aplikasi), {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Cookie: cookie,
+        "X-Sikatri-Peserta": peserta.id, "X-Sikatri-Permintaan": randomUUID() },
+      body: JSON.stringify({ action: "event", sesiId, events: [
+        { tipe: "GESER_TITIK", data: { sumber: "manual", x: 0.2 } },
+      ] }),
+    });
+    assert.equal(tolak.status, 200);
+    assert.equal((await tolak.json()).count, 0);
     await kirim("/api/ar/sesi", { action: "event", sesiId, events: koreksi.map((tipe) => ({
       tipe, data: tipe === "SCAN_ULANG" ? null : { sumber: "manual" },
     })) });
@@ -140,6 +148,29 @@ test("API menolak penyelesaian modul kosong dan mengabaikan pengiriman ulang pro
     const event = await prisma.eventAR.findMany({ where: { sesiId }, select: { tipe: true } });
     assert.deepEqual(event.map(({ tipe }) => tipe).sort(), ["AMBIL_FOTO", "MULAI", "SELESAI", ...koreksi].sort());
     assert.equal(await prisma.sesiAR.count({ where: { pesertaId: peserta.id } }), 1);
+
+    // Sesi offline yang disinkronkan belakangan memakai waktu mulai dan selesai asli dari perangkat.
+    const sesiOffline = randomUUID();
+    const mulaiOffline = new Date(Date.now() - 2 * 60 * 60 * 1000);
+    const eventOffline = new Date(+mulaiOffline + 30_000).toISOString();
+    await kirim("/api/ar/sesi", { action: "mulai", idLokal: sesiOffline, mulaiAt: mulaiOffline.toISOString() });
+    await kirim("/api/ar/sesi", { sesiId: sesiOffline, durasiDetik: 60, events: [
+      { tipe: "GESER_TITIK", waktu: eventOffline, data: { sumber: "auto" } },
+    ] }, randomUUID(), "PATCH");
+    const tersimpan = await prisma.sesiAR.findUniqueOrThrow({
+      where: { id: sesiOffline }, include: { event: { orderBy: { waktu: "asc" } } },
+    });
+    assert.equal(+tersimpan.mulaiAt, +mulaiOffline);
+    assert.equal(+tersimpan.selesaiAt!, +mulaiOffline + 60_000);
+    assert.deepEqual(tersimpan.event.map(({ tipe }) => tipe), ["MULAI", "GESER_TITIK", "SELESAI"]);
+
+    // Jam perangkat di masa depan tidak diterima: server memakai waktunya sendiri.
+    const sesiMasaDepan = randomUUID();
+    const sebelum = Date.now();
+    await kirim("/api/ar/sesi", { action: "mulai", idLokal: sesiMasaDepan,
+      mulaiAt: new Date(sebelum + 24 * 60 * 60 * 1000).toISOString() });
+    const masaDepan = await prisma.sesiAR.findUniqueOrThrow({ where: { id: sesiMasaDepan } });
+    assert.ok(+masaDepan.mulaiAt <= Date.now() && +masaDepan.mulaiAt >= sebelum - 1000);
   } finally {
     await prisma.$disconnect();
   }

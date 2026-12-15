@@ -1,4 +1,4 @@
-﻿import type { JenisTes, Prisma } from "@prisma/client";
+import type { JenisTes, Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { angkatanInstruktur, pesertaPenelitianInstruktur } from "./akses-instruktur";
 import { bacaJadwal, dalamKelas } from "./jadwal-kelas";
@@ -50,7 +50,6 @@ export async function eksporButir(instrukturId: string, angkatanId: string) {
       jenisAngkatan: { in: ["PENELITIAN", "UJI_COBA"] } },
     select: {
       peserta: {
-        where: { kodePeserta: { not: "DEMO-01" } },
         orderBy: { kodePeserta: "asc" },
         select: { kodePeserta: true, statusTes: { select: tes, orderBy: { jenis: "asc" } } },
       },
@@ -132,8 +131,9 @@ export function hitungTambahan(p: Prisma.PesertaGetPayload<{ select: typeof data
     if (dalamKelas(s.mulaiAt, jadwal)) kelas += detik;
     let lalu: Date | undefined;
     for (const e of s.event) {
-      if (e.waktu < s.mulaiAt) continue;
-      if (lalu) aktifMs += Math.min(120000, Math.min(+e.waktu, +akhir) - +lalu);
+      // Toleransi 60 detik untuk selisih jam perangkat terhadap server.
+      if (+e.waktu < +s.mulaiAt - 60000) continue;
+      if (lalu) aktifMs += Math.max(0, Math.min(120000, Math.min(+e.waktu, +akhir) - +lalu));
       if (e.waktu >= akhir) break;
       hitungan.set(e.tipe, (hitungan.get(e.tipe) ?? 0) + 1);
       lalu = e.waktu;

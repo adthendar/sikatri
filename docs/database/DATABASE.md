@@ -1,6 +1,6 @@
 # Rancangan Database: Sikatri AR Lab
 
-Dokumen ini menyimpan rancangan awal. Lihat [skema Prisma aktif](../../prisma/schema.prisma) dan [aturan RLS serta view rekap](../../prisma/supabase_rls_and_view.sql) untuk struktur saat ini.
+Dokumen ini menyimpan rancangan awal (PostgreSQL/Supabase). Database aktif adalah MySQL 8.4. Lihat [skema Prisma aktif](../../prisma/schema.prisma) dan [migrasi](../../prisma/migrations/) untuk struktur saat ini.
 
 - **DBMS:** PostgreSQL (Supabase)
 - **Akses:** hanya dari server Next.js lewat Prisma

@@ -1,8 +1,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
-import { SOAL_PRETEST, SOAL_POSTTEST } from "../prisma/instrumen";
 import { VERSI_PERSETUJUAN } from "../lib/persetujuan";
+import { SANDI_INSTRUKTUR_UJI } from "./e2e-fixture";
 
 test("form ganjil dan genap konsisten dari pendaftaran sampai CSV", async () => {
   const base = new URL(process.env.SIKATRI_TEST_BASE_URL!);
@@ -24,8 +24,16 @@ test("form ganjil dan genap konsisten dari pendaftaran sampai CSV", async () => 
     return value.split(";")[0];
   }
 
+  // Bank dibaca dari database karena fixture Playwright memakai bank uji yang lebih pendek.
+  const { prisma } = await import("../lib/prisma");
+  const bankDb = Object.fromEntries((await prisma.tautanTes.findMany({
+    where: { jenis: { in: ["PRETEST", "POSTTEST"] } }, select: { jenis: true, soalJson: true },
+  })).map(({ jenis, soalJson }) => [jenis, soalJson as { id: string; kunciIndex: number }[]]));
+  await prisma.$disconnect();
+
   const admin = await post("/api/auth/masuk", {
-    identifier: "instruktur@sikatri.id", secret: process.env.SEED_INSTRUKTUR_PASSWORD,
+    // Akun pemilik dibuat oleh `tests/e2e-fixture.ts seed`, sesuai penyiapan di TESTING.md.
+    identifier: "pemilik-e2e@example.test", secret: SANDI_INSTRUKTUR_UJI,
   });
   const owner = { Cookie: cookie(admin, "sal_instruktur") };
   const kelas = await post("/api/instruktur/peserta", {
@@ -47,17 +55,18 @@ test("form ganjil dan genap konsisten dari pendaftaran sampai CSV", async () => 
     assert.doesNotMatch(JSON.stringify(tautanTes), /kunciIndex|pembahasan/);
     for (const [urutan, jenis] of ["PRETEST", "POSTTEST"].entries()) {
       const form = i === urutan ? "A" : "B";
-      const bank = form === "A" ? SOAL_PRETEST : SOAL_POSTTEST;
+      const bank = form === "A" ? bankDb.PRETEST : bankDb.POSTTEST;
       const tes = tautanTes.find((t: { jenis: string }) => t.jenis === jenis);
       assert.equal(tes.form, form);
       assert.deepEqual(tes.soalJson.map((s: { id: string }) => s.id), bank.map(s => s.id));
       const buka = await post("/api/progres/tes", { jenis }, headers);
       assert.equal((await buka.json()).status.form, form);
-      const jawaban = Object.fromEntries(bank.map((s, n) =>
-        [s.id, n < 15 ? s.kunciIndex : (s.kunciIndex + 1) % 4]));
+      // Satu jawaban salah: nilai = (total - 1) / total x 100, dihitung dari bank yang dipakai.
+      const jawaban = Object.fromEntries(bank.map((s, n) => [s.id, n === 0 ? (s.kunciIndex + 1) % 2 : s.kunciIndex]));
+      const nilaiHarapan = Math.round(((bank.length - 1) / bank.length) * 100);
       const hasil = await post("/api/progres/tes", { jenis, jawaban, instrumenId: tes.id }, headers);
       const { status } = await hasil.json();
-      assert.equal(status.nilai, 75);
+      assert.equal(status.nilai, nilaiHarapan);
       assert.equal(status.form, form);
       assert.equal(status.instrumenId, tes.id);
     }

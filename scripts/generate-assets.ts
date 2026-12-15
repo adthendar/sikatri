@@ -1,5 +1,5 @@
 /**
- * Generator aset PNG transparan (512x512) untuk preset Rias Wajah Sikatri (Korektif)
+ * Generator aset PNG transparan (512x512) untuk preset Merias Wajah Sikatri (Korektif)
  * dan ikon PWA. Memakai modul bawaan Node.js (zlib + fs) tanpa dependensi native.
  */
 import fs from "fs";

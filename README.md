@@ -1,6 +1,6 @@
 # Sikatri AR Lab
 
-**Aplikasi Belajar Rias Wajah Sikatri Berbasis Web (PWA)**
+**Aplikasi Belajar Merias Wajah Sikatri Berbasis Web (PWA)**
 
 Dikembangkan untuk pelatihan berbasis kompetensi kejuruan **Tata Kecantikan** di **UPT BLK Jember** dalam rangka penelitian tesis S2 Teknologi Pembelajaran oleh **Kharisma Hermawati, S.Pd.**
 

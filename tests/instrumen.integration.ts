@@ -12,6 +12,8 @@ test("instrumen angkatan dan pengiriman final bertahan saat soal berubah atau di
   const { siapkanInstrumenAngkatan, daftarTesUntukPeserta, simpanHasilTes } =
     await import("../lib/instrumen-tes");
   const { nilaiInstrumen } = await import("../lib/penilaian");
+  // Bank PRETEST dari seed dipulihkan di akhir agar uji lain (form-peserta) tetap memakai SOAL_PRETEST.
+  const bankAsli = await prisma.tautanTes.findUnique({ where: { jenis: "PRETEST" } });
 
   try {
     const pengajar = await prisma.instruktur.create({
@@ -96,6 +98,12 @@ test("instrumen angkatan dan pengiriman final bertahan saat soal berubah atau di
       }
     }
   } finally {
+    if (bankAsli) {
+      await prisma.tautanTes.update({
+        where: { id: bankAsli.id },
+        data: { aktif: bankAsli.aktif, soalJson: bankAsli.soalJson ?? undefined },
+      });
+    }
     await prisma.$disconnect();
   }
 });

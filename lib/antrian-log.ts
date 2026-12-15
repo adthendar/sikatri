@@ -42,6 +42,11 @@ interface ItemSesiArOffline {
 
 const sedangSinkron = new Set<string>();
 
+/** 4xx selain 401, 403, 409 dan 429 tidak akan berhasil bila diulang, sehingga item dibuang. */
+function galatPermanen(status: number): boolean {
+  return status >= 400 && status < 500 && ![401, 403, 409, 429].includes(status);
+}
+
 function bacaJsonArray<T>(pesertaId: string, key: string): T[] {
   if (typeof window === "undefined") return [];
   try {
@@ -132,6 +137,7 @@ async function sinkronkanAntrianArPadaKey(pesertaId: string, key: string): Promi
           body: JSON.stringify({
             action: "mulai",
             idLokal: item.idLokal,
+            mulaiAt: item.mulaiAt,
             perangkat: item.perangkat ?? "Browser",
             sikatriId: item.sikatriIdAwal ?? null,
             jangkar: item.jangkarAwal ?? null,
@@ -140,9 +146,11 @@ async function sinkronkanAntrianArPadaKey(pesertaId: string, key: string): Promi
         if (resMulai.ok) {
           const jsonMulai = (await resMulai.json()) as { sesiId?: string };
           targetSesiId = jsonMulai.sesiId ?? null;
-        } else if (resMulai.status === 401 || resMulai.status === 403) {
-          // Sesi login habis: biarkan di antrean sampai peserta login lagi
+        } else if (!galatPermanen(resMulai.status)) {
+          // Sesi login habis, akun terkunci atau server sibuk: coba lagi nanti
           sisa.push(item);
+          continue;
+        } else {
           continue;
         }
       }
@@ -162,7 +170,7 @@ async function sinkronkanAntrianArPadaKey(pesertaId: string, key: string): Promi
         });
         if (resSelesai.ok) {
           terkirim += 1;
-        } else {
+        } else if (!galatPermanen(resSelesai.status)) {
           sisa.push({ ...item, sesiId: targetSesiId });
         }
       } else {
@@ -196,7 +204,7 @@ async function sinkronkanAntrianUmum(pesertaId: string): Promise<number> {
       });
       if (res.ok) {
         terkirim += 1;
-      } else if (res.status >= 500 || [401, 403, 409].includes(res.status)) {
+      } else if (!galatPermanen(res.status)) {
         sisa.push(item);
       }
     } catch {

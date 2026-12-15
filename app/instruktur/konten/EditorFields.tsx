@@ -97,7 +97,19 @@ function Opsi({ isi, update }: {
 export const bagianBaru = (): BagianMateri => ({
   judul: "", uraian: "", poinPenting: [], anatomiTarget: "", alatBahan: [], tipsKlinis: "",
 });
-const pilihanBaru = () => ({ id: crypto.randomUUID(), opsi: ["", ""], kunciIndex: 0, pembahasan: "" });
+/**
+ * ID butir baru mengikuti pola bank yang ada (misalnya pre-20 menjadi pre-21) agar id_butir
+ * di ekspor tetap terbaca. UUID hanya dipakai bila bank belum memakai pola tersebut.
+ */
+export function idButirBerikutnya(items: { id: string }[]): string {
+  const cocok = items.map(({ id }) => /^([a-z]+)-(\d+)$/.exec(id)).filter((m) => m !== null);
+  if (!cocok.length) return crypto.randomUUID();
+  const awalan = cocok[0][1];
+  const nomor = cocok.filter((m) => m[1] === awalan).map((m) => Number(m[2]));
+  return `${awalan}-${Math.max(...nomor) + 1}`;
+}
+
+const pilihanBaru = (id: string) => ({ id, opsi: ["", ""], kunciIndex: 0, pembahasan: "" });
 
 function Gambar({ bagian, update, aset }: { bagian: BagianMateri; update: (bagian: BagianMateri) => void; aset: string[] }) {
   const gambar = bagian.contohGambar;
@@ -150,7 +162,7 @@ export function BagianEditor({ isi, set, aset }: {
           </>
         )}
       </UbahDaftar>
-      <UbahDaftar items={isi.kuisCepat} judul="Latihan kuis" label="Pertanyaan" buat={() => ({ ...pilihanBaru(), tanya: "" })}
+      <UbahDaftar items={isi.kuisCepat} judul="Latihan kuis" label="Pertanyaan" buat={() => ({ ...pilihanBaru(crypto.randomUUID()), tanya: "" })}
         set={(kuisCepat) => set({ ...isi, kuisCepat })} kunci={({ id }) => id}>
         {(soal, update) => (
           <>
@@ -167,7 +179,7 @@ export function SoalEditor({ isi, set }: {
   isi: TesPilihanEditor["soalJson"]; set: (isi: TesPilihanEditor["soalJson"]) => void;
 }) {
   return (
-    <UbahDaftar items={isi} judul="Soal tes" label="Soal" buat={() => ({ ...pilihanBaru(), kompetensi: "", pertanyaan: "" })}
+    <UbahDaftar items={isi} judul="Soal tes" label="Soal" buat={() => ({ ...pilihanBaru(idButirBerikutnya(isi)), kompetensi: "", pertanyaan: "" })}
       set={set} kunci={({ id }) => id}>
       {(soal, update) => (
         <>
@@ -185,7 +197,7 @@ export function AngketFields({ isi, set }: {
 }) {
   return (
     <UbahDaftar items={isi} judul="Butir angket" label="Pernyataan"
-      buat={() => ({ id: crypto.randomUUID(), pernyataan: "", dimensi: "" })} set={set} kunci={({ id }) => id}>
+      buat={() => ({ id: idButirBerikutnya(isi), pernyataan: "", dimensi: "" })} set={set} kunci={({ id }) => id}>
       {(soal, update) => (
         <>
           <Teks label="Pernyataan" value={soal.pernyataan} onChange={(pernyataan) => update({ ...soal, pernyataan })} multiline />

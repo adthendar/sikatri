@@ -1,5 +1,6 @@
 "use client";
 
+import { JUDUL_UNIT_SKKNI } from "@/lib/unit-skkni";
 import { kepalaPermintaanPeserta } from "@/lib/cakupan-peserta";
 import { TAHAP_BELAJAR } from "@/lib/tahap-belajar";
 import type { IndeksTahapSikatri } from "@/components/ar/anchors";
@@ -104,7 +105,7 @@ export function PraktikClient({
         <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between border-b border-garis pb-4">
           <div>
             <p className="text-xs font-bold uppercase tracking-wider text-utama">
-              Prosedur Praktik SKKNI · Rias Wajah Sikatri
+              Prosedur Praktik SKKNI · {JUDUL_UNIT_SKKNI}
             </p>
             <h1 className="mt-1 font-judul text-2xl sm:text-3xl font-bold text-teks">
               Langkah Praktik

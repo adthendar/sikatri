@@ -14,7 +14,6 @@ export function angkatanPenelitianInstruktur(instrukturId: string): Prisma.Angka
 export function pesertaPenelitianInstruktur(instrukturId: string): Prisma.PesertaWhereInput {
   return {
     angkatan: angkatanPenelitianInstruktur(instrukturId),
-    kodePeserta: { not: "DEMO-01" },
   };
 }
 
@@ -32,7 +31,7 @@ export function rekapInstruktur<T>(
     FROM rekap_peserta r
     JOIN peserta p ON p.kode_peserta = r.kode_peserta
     JOIN angkatan a ON a.id = p.angkatan_id
-    WHERE NOT a.demo AND a.jenis_angkatan = 'PENELITIAN' AND p.kode_peserta <> 'DEMO-01'
+    WHERE NOT a.demo AND a.jenis_angkatan = 'PENELITIAN'
       AND (a.instruktur_id = ${instrukturId} OR EXISTS (
         SELECT 1 FROM pengajar_angkatan pa
         WHERE pa.angkatan_id = a.id AND pa.instruktur_id = ${instrukturId}

@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useRef, useCallback, useEffect } from "react";
+import { MODE_UJI } from "@/lib/mode-uji";
 
 export type StatusKamera =
   | "idle"
@@ -91,7 +92,7 @@ export function useCamera(): UseCameraResult {
 
         const videoTrack = stream.getVideoTracks()[0];
         const labelTrack = videoTrack?.label ?? "";
-        setIsFakeCamera(/fake|mock|synthetic/i.test(labelTrack));
+        setIsFakeCamera(MODE_UJI && /fake|mock|synthetic/i.test(labelTrack));
 
         if (videoRef.current) {
           videoRef.current.srcObject = stream;

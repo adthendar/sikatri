@@ -2,6 +2,9 @@
 
 Catatan ini menggambarkan implementasi awal. FSD aktif menetapkan seluruh latihan, kamera, dan evaluasi di Sikatri. Ikuti panduan rilis aktif untuk skema, seed, akun dan kelas penelitian. [FSD aktif](docs/FSD_Sikatri_AR_Lab.md) · [Panduan rilis](DOCKER_DEPLOY.md) · [Skema aktif](prisma/schema.prisma)
 
+
+> **Pembaruan Desember 2026.** Database pindah dari PostgreSQL/Supabase ke MySQL 8.4 di Docker (commit `147a262`). Keputusan tentang RLS Supabase, Supabase Auth dan Supabase Storage di bawah tidak berlaku lagi. Akses database tetap hanya dari server Next.js lewat Prisma, view `rekap_peserta` dibuat oleh migrasi, login instruktur memakai kata sandi lokal, dan unggahan disimpan di volume `uploads`. SQL lama disimpan di `docs/arsip-postgres/`.
+
 ## 1. Versi Framework dan ORM (M1 & M2)
 
 ### 1.1 Next.js 15.5.29 (App Router) + React 19.2.9

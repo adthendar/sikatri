@@ -24,6 +24,9 @@ COPY . .
 
 ARG NEXT_PUBLIC_APP_REVISION="sikatri-mysql-v2"
 ENV NEXT_PUBLIC_APP_REVISION=${NEXT_PUBLIC_APP_REVISION}
+# Hanya untuk image uji Playwright (lihat TESTING.md). Kosong pada build produksi.
+ARG NEXT_PUBLIC_SIKATRI_MODE_UJI=""
+ENV NEXT_PUBLIC_SIKATRI_MODE_UJI=${NEXT_PUBLIC_SIKATRI_MODE_UJI}
 ENV NEXT_TELEMETRY_DISABLED=1
 
 RUN npx prisma generate && npm run build

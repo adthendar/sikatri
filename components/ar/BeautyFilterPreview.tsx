@@ -49,11 +49,11 @@ interface MetaPreset {
 const META_PRESET: Record<BeautyFilterPreset, MetaPreset> = {
   primer: {
     kategori: "Pratinjau Hasil Jadi Bab 1",
-    judul: "Penghalus Pori WebGL dan Primer",
+    judul: "Primer Penghalus Pori",
     subjudul:
       "Lihat hasil akhir aplikasi primer penghalus pori secara langsung di kamera perangkat tanpa garis panduan latihan.",
     fiturUtama: [
-      "Penghalusan pori bilateral WebGL",
+      "Pori tampak lebih halus",
       "Pemindaian kelainan kulit dahi atas dan pipi",
       "Lapisan dasar primer merata",
     ],
@@ -65,19 +65,19 @@ const META_PRESET: Record<BeautyFilterPreset, MetaPreset> = {
       "Korektor hijau dan oranye menyamarkan jerawat serta bekas jerawat di bawah lapisan foundation kuning langsat yang rata.",
     fiturUtama: [
       "Netralisasi kemerahan dan bekas jerawat otomatis",
-      "Perataan warna kulit WebGL",
+      "Warna kulit tampak lebih rata",
       "Tiga pilihan rona foundation kulit Indonesia",
     ],
   },
   "full-beauty": {
     kategori: "Pratinjau Hasil Jadi Bab 3",
-    judul: "Rias Wajah Sikatri Lengkap",
+    judul: "Merias Wajah Sikatri Lengkap",
     subjudul:
       "Tampilan akhir rias wajah sikatri: kulit halus, kontur terkalibrasi, highlight tulang hidung, dan penguncian bedak matte.",
     fiturUtama: [
       "Kontur pelipis, batang hidung lurus, dan cekungan pipi",
       "Highlight champagne dan hasil akhir bedak matte",
-      "Pembanding layar terbagi Sebelum dan Sesudah",
+      "Pembanding sebelum dan sesudah",
     ],
   },
 };
@@ -293,126 +293,100 @@ export function BeautyFilterPreview({
   const sedangMemuat =
     statusKamera === "meminta" || statusModel === "memuat";
 
+  const tombol =
+    "inline-flex min-h-11 items-center gap-1.5 rounded-lg border px-3 text-xs font-semibold transition-colors cursor-pointer";
+  const tombolNormal = "border-garis bg-permukaan text-teks hover:border-batas-kontrol";
+  const tombolAktif = "border-utama bg-utama text-white";
+
   return (
     <section
       data-testid="beauty-filter-preview"
       data-preset={preset}
-      className={[
-        "overflow-hidden rounded-xl border border-[#E4D6DA] bg-[#17131B] text-[#F5EFF1]",
-        className,
-      ].join(" ")}
+      className={["overflow-hidden rounded-xl border border-garis bg-permukaan text-teks", className].join(" ")}
     >
-      {/* Header Studio */}
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/10 bg-[#1E1923] px-4 py-3">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-garis px-4 py-3">
         <div className="min-w-0">
-          <div className="flex flex-wrap items-center gap-2 text-xs text-white/65">
-            <span className="font-semibold text-rose-300">{meta.kategori}</span>
-            {judulBab && (
-              <>
-                <span aria-hidden="true">/</span>
-                <span className="truncate">{judulBab}</span>
-              </>
-            )}
-          </div>
-          <h3 className="mt-0.5 font-judul text-base sm:text-lg font-bold text-white">
-            {meta.judul}
-          </h3>
+          <p className="truncate text-xs text-teks-redup">
+            {meta.kategori}
+            {judulBab ? ` · ${judulBab}` : ""}
+          </p>
+          <h3 className="mt-0.5 font-judul text-base font-bold text-teks sm:text-lg">{meta.judul}</h3>
         </div>
 
         {statusKamera === "aktif" && (
           <div className="flex items-center gap-1.5">
             <button
               type="button"
-              onClick={jalankanScanKulit}
-              title="Pindai ulang kelainan kulit wajah"
-              className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-emerald-400/40 bg-emerald-500/15 px-2.5 text-xs font-semibold text-emerald-200 hover:bg-emerald-500/25 cursor-pointer"
-            >
-              <ScanFace className="h-3.5 w-3.5" aria-hidden="true" />
-              <span>Scan Ulang</span>
-            </button>
-            <button
-              type="button"
               onClick={() => setCermin((p) => !p)}
               aria-label="Cermin kamera"
-              className="flex h-9 w-9 items-center justify-center rounded-lg border border-white/10 bg-white/5 text-white hover:bg-white/15 cursor-pointer"
+              aria-pressed={cermin}
+              className="flex h-11 w-11 items-center justify-center rounded-lg text-teks hover:bg-utama-muda cursor-pointer"
             >
-              <FlipHorizontal2 className="h-3.5 w-3.5" aria-hidden="true" />
+              <FlipHorizontal2 className="h-5 w-5" aria-hidden="true" />
             </button>
             <button
               type="button"
               onClick={handleMatikanFilter}
-              className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg bg-rose-700 px-2.5 text-xs font-semibold text-white hover:bg-rose-600 cursor-pointer"
+              className={[tombol, tombolNormal].join(" ")}
             >
-              <CameraOff className="h-3.5 w-3.5" aria-hidden="true" />
-              <span>Tutup</span>
+              <CameraOff className="h-4 w-4" aria-hidden="true" />
+              Tutup
             </button>
           </div>
         )}
       </div>
 
-      {/* Konten Utama: Idle Card vs Live Camera Beauty Filter */}
       {statusKamera !== "aktif" ? (
-        <div className="p-4 sm:p-5 space-y-4">
-          <p className="text-xs sm:text-sm leading-relaxed text-white/80">
-            {meta.subjudul}
-          </p>
+        <div className="space-y-4 p-4 sm:p-5">
+          <p className="text-sm leading-relaxed text-teks-redup">{meta.subjudul}</p>
 
-          <ul className="flex flex-wrap gap-2 text-xs text-white/85">
+          <ul className="space-y-1.5 text-sm text-teks">
             {meta.fiturUtama.map((fitur) => (
-              <li
-                key={fitur}
-                className="rounded-md border border-white/10 bg-white/[0.04] px-2.5 py-1"
-              >
+              <li key={fitur} className="flex items-start gap-2">
+                <span className="mt-2 h-1.5 w-1.5 shrink-0 rounded-full bg-utama" aria-hidden="true" />
                 {fitur}
               </li>
             ))}
           </ul>
 
           {sedangMemuat && (
-            <div className="rounded-lg border border-rose-500/40 bg-rose-500/10 p-3 text-xs text-rose-200">
-              <div className="flex items-center justify-between font-semibold">
+            <div role="status" className="rounded-lg border border-garis bg-latar p-3 text-sm">
+              <div className="flex items-center justify-between font-semibold text-teks">
                 <span>{teksStatusMemuat}</span>
-                <span>{persenMemuat}%</span>
+                <span className="tabular-nums text-teks-redup">{persenMemuat}%</span>
+              </div>
+              <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-utama-muda">
+                <div className="h-full rounded-full bg-utama transition-[width] duration-300 motion-reduce:transition-none" style={{ width: `${Math.max(10, persenMemuat)}%` }} />
               </div>
             </div>
           )}
 
           {pesanGalat && (
-            <div
-              role="alert"
-              className="rounded-lg border border-amber-500/40 bg-amber-500/15 p-3 text-xs text-amber-200"
-            >
+            <div role="alert" className="rounded-lg border border-peringatan/30 bg-peringatan-muda p-3 text-sm text-teks">
               {pesanGalat}
             </div>
           )}
 
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-1">
-            <div className="flex items-center gap-2 text-xs text-emerald-300/90">
-              <ShieldCheck
-                className="h-4 w-4 shrink-0 text-emerald-400"
-                aria-hidden="true"
-              />
-              <span>
-                Kamera diproses 100% di HP ini, tidak dikirim ke server
-              </span>
-            </div>
-
+          <div className="flex flex-col gap-3 pt-1 sm:flex-row sm:items-center sm:justify-between">
+            <p className="flex items-center gap-2 text-xs text-teks-redup">
+              <ShieldCheck className="h-4 w-4 shrink-0 text-sukses" aria-hidden="true" />
+              Kamera hanya bekerja di HP ini dan tidak dikirim ke server.
+            </p>
             <button
               type="button"
               disabled={sedangMemuat}
               onClick={handleAktifkanFilter}
               data-testid="btn-buka-beauty-filter"
-              className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-lg bg-[#B4536A] px-4 py-2.5 text-sm font-bold text-white hover:bg-[#9E4459] active:scale-[0.99] disabled:opacity-50 transition-colors cursor-pointer"
+              className="inline-flex min-h-11 items-center justify-center gap-2 rounded-lg bg-utama px-4 py-2.5 text-sm font-bold text-white hover:bg-utama-gelap disabled:opacity-60 transition-colors cursor-pointer"
             >
               <Camera className="h-4 w-4" aria-hidden="true" />
-              <span>Coba Filter Hasil Jadi (Kamera Live)</span>
+              Lihat hasil jadi di wajahmu
             </button>
           </div>
         </div>
       ) : (
         <div className="space-y-3 p-3 sm:p-4">
-          {/* Viewport Kamera Live 4:3 */}
-          <div className="relative aspect-[4/3] w-full max-h-[380px] overflow-hidden rounded-xl border border-white/15 bg-[#110E14]">
+          <div className="relative aspect-[4/3] max-h-[380px] w-full overflow-hidden rounded-lg bg-teks">
             <video
               ref={videoRef}
               width={640}
@@ -420,10 +394,7 @@ export function BeautyFilterPreview({
               playsInline
               muted
               autoPlay
-              className={[
-                "absolute inset-0 h-full w-full object-cover",
-                cermin ? "-scale-x-100" : "",
-              ].join(" ")}
+              className={["absolute inset-0 h-full w-full object-cover", cermin ? "-scale-x-100" : ""].join(" ")}
             />
             <canvas
               ref={canvasRef}
@@ -434,93 +405,59 @@ export function BeautyFilterPreview({
               data-wajah={wajahTerdeteksi ? "true" : "false"}
               className="pointer-events-none absolute inset-0 h-full w-full object-cover"
             />
-
-            {/* Status Deteksi Wajah & Auto-Scan */}
-            <div className="absolute top-2.5 left-2.5 right-2.5 z-10 flex flex-wrap items-center justify-between gap-1.5 pointer-events-none">
-              <span
-                className={[
-                  "inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-[11px] font-semibold border",
-                  wajahTerdeteksi
-                    ? "bg-emerald-950/90 border-emerald-400/40 text-emerald-200"
-                    : "bg-amber-950/90 border-amber-400/40 text-amber-200",
-                ].join(" ")}
-              >
-                <span
-                  className={[
-                    "h-2 w-2 rounded-full",
-                    wajahTerdeteksi ? "bg-emerald-400" : "bg-amber-400",
-                  ].join(" ")}
-                />
-                <span>
-                  {wajahTerdeteksi
-                    ? "Beauty WebGL Aktif"
-                    : "Arahkan wajah ke kamera..."}
-                </span>
-              </span>
-
-              {hasilScan && (
-                <span className="inline-flex items-center gap-1.5 rounded-md bg-[#18151E]/90 border border-white/15 px-2.5 py-1 text-[11px] font-medium text-white/90">
-                  <ScanFace
-                    className="h-3.5 w-3.5 text-rose-300"
-                    aria-hidden="true"
-                  />
-                  <span>
-                    {hasilScan.titik.length
-                      ? `Auto-Scan: ${hasilScan.jumlahKemerahan} merah, ${hasilScan.jumlahGelap} area gelap`
-                      : "Belum ada titik yang jelas. Coba cahaya lebih merata atau tambahkan titik manual di Studio AR."}
-                  </span>
-                </span>
-              )}
-            </div>
-
-            {/* Kontrol Bawah Viewport: Tahan Wajah Asli & Toggle Split Sebelum/Sesudah */}
-            <div className="absolute bottom-2.5 left-2.5 right-2.5 z-10 flex flex-wrap items-center justify-between gap-1.5">
-              <button
-                type="button"
-                onPointerDown={() => setTahanAsli(true)}
-                onPointerUp={() => setTahanAsli(false)}
-                onPointerLeave={() => setTahanAsli(false)}
-                onPointerCancel={() => setTahanAsli(false)}
-                className={[
-                  "inline-flex min-h-[36px] items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors cursor-pointer",
-                  tahanAsli
-                    ? "bg-rose-600 text-white"
-                    : "bg-[#18151E]/90 border border-white/15 text-white/90 hover:bg-[#18151E]",
-                ].join(" ")}
-              >
-                <Eye className="h-3.5 w-3.5" aria-hidden="true" />
-                <span>{tahanAsli ? "Wajah Asli" : "Tahan: Asli"}</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => setModeSplit((p) => !p)}
-                aria-pressed={modeSplit}
-                className={[
-                  "inline-flex min-h-[36px] items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors cursor-pointer",
-                  modeSplit
-                    ? "bg-violet-700 text-white border border-violet-300/50"
-                    : "bg-[#18151E]/90 border border-white/15 text-white/90 hover:bg-[#18151E]",
-                ].join(" ")}
-              >
-                <SplitSquareHorizontal
-                  className="h-3.5 w-3.5"
-                  aria-hidden="true"
-                />
-                <span>
-                  {modeSplit ? "Split Sebelum/Sesudah: ON" : "Bandingkan Split"}
-                </span>
-              </button>
-            </div>
+            <p role="status" aria-live="polite" className="sr-only">
+              {wajahTerdeteksi ? "Wajah terdeteksi" : "Mencari wajah"}
+            </p>
+            {!wajahTerdeteksi && (
+              <p className="pointer-events-none absolute inset-x-3 bottom-3 rounded-lg bg-peringatan-muda px-3 py-2 text-center text-xs font-semibold text-peringatan">
+                Arahkan wajah ke kamera dan cari cahaya terang
+              </p>
+            )}
           </div>
 
-          {/* Kontrol Rona Foundation, Slider Split, dan Intensitas */}
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 rounded-lg border border-white/10 bg-white/[0.03] p-3">
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onPointerDown={() => setTahanAsli(true)}
+              onPointerUp={() => setTahanAsli(false)}
+              onPointerLeave={() => setTahanAsli(false)}
+              onPointerCancel={() => setTahanAsli(false)}
+              className={[tombol, tahanAsli ? tombolAktif : tombolNormal].join(" ")}
+            >
+              <Eye className="h-4 w-4" aria-hidden="true" />
+              {tahanAsli ? "Wajah asli" : "Tahan: lihat asli"}
+            </button>
+            <button
+              type="button"
+              onClick={() => setModeSplit((p) => !p)}
+              aria-pressed={modeSplit}
+              className={[tombol, modeSplit ? tombolAktif : tombolNormal].join(" ")}
+            >
+              <SplitSquareHorizontal className="h-4 w-4" aria-hidden="true" />
+              Sebelum dan sesudah
+            </button>
+            <button
+              type="button"
+              onClick={jalankanScanKulit}
+              className={[tombol, tombolNormal].join(" ")}
+            >
+              <ScanFace className="h-4 w-4" aria-hidden="true" />
+              Pindai ulang kulit
+            </button>
+          </div>
+
+          {hasilScan && (
+            <p className="text-xs text-teks-redup">
+              {hasilScan.titik.length
+                ? `Deteksi otomatis: ${hasilScan.jumlahKemerahan} titik kemerahan, ${hasilScan.jumlahGelap} area gelap.`
+                : "Belum ada titik yang jelas. Coba cahaya lebih merata, atau tandai titik sendiri di Studio AR."}
+            </p>
+          )}
+
+          <div className="grid grid-cols-1 gap-3 border-t border-garis pt-3 sm:grid-cols-2">
             {preset !== "primer" && (
-              <div>
-                <p className="text-[11px] font-bold tracking-wider uppercase text-white/70">
-                  Rona Foundation
-                </p>
+              <fieldset>
+                <legend className="text-xs font-semibold text-teks-redup">Warna foundation</legend>
                 <div className="mt-1.5 grid grid-cols-3 gap-1.5">
                   {DAFTAR_WARNA_FOUNDATION.map((w) => {
                     const aktif = warnaFoundation === w.kode;
@@ -530,37 +467,23 @@ export function BeautyFilterPreview({
                         type="button"
                         onClick={() => setWarnaFoundation(w.kode)}
                         aria-pressed={aktif}
-                        className={[
-                          "flex min-h-[36px] items-center gap-1.5 rounded-lg px-2 py-1.5 text-[11px] font-semibold transition-colors cursor-pointer",
-                          aktif
-                            ? "border-2 border-rose-400 bg-rose-500/20 text-white"
-                            : "border border-white/10 bg-white/[0.04] text-white/75 hover:bg-white/[0.08]",
-                        ].join(" ")}
+                        className={[tombol, "justify-center px-2", aktif ? "border-utama bg-utama-muda text-teks" : tombolNormal].join(" ")}
                       >
-                        <span
-                          className="h-3 w-3 shrink-0 rounded-full border border-white/40"
-                          style={{ backgroundColor: w.hex }}
-                        />
-                        <span className="truncate">
-                          {w.nama.split(" ")[0]}
-                        </span>
+                        <span className="h-3.5 w-3.5 shrink-0 rounded-full border border-garis" style={{ backgroundColor: w.hex }} aria-hidden="true" />
+                        <span className="truncate">{w.nama.split(" ")[0]}</span>
                       </button>
                     );
                   })}
                 </div>
-              </div>
+              </fieldset>
             )}
 
             <div className="space-y-2">
               {modeSplit && (
                 <div>
-                  <div className="flex items-center justify-between text-xs font-semibold text-violet-200">
-                    <label htmlFor={`split-slider-${preset}`}>
-                      Garis Belah Sebelum / Sesudah
-                    </label>
-                    <span className="font-mono tabular-nums">
-                      {posisiSplitPersen}%
-                    </span>
+                  <div className="flex items-center justify-between text-xs">
+                    <label htmlFor={`split-slider-${preset}`} className="font-semibold text-teks-redup">Garis sebelum dan sesudah</label>
+                    <span className="tabular-nums text-teks-redup">{posisiSplitPersen}%</span>
                   </div>
                   <input
                     id={`split-slider-${preset}`}
@@ -569,23 +492,16 @@ export function BeautyFilterPreview({
                     max={85}
                     step={1}
                     value={posisiSplitPersen}
-                    onChange={(e) =>
-                      setPosisiSplitPersen(Number(e.target.value))
-                    }
+                    onChange={(e) => setPosisiSplitPersen(Number(e.target.value))}
                     aria-label="Garis Belah Sebelum Sesudah"
-                    className="sikatri-slider mt-1 w-full"
+                    className="sikatri-slider w-full"
                   />
                 </div>
               )}
-
               <div>
-                <div className="flex items-center justify-between text-xs font-semibold text-white/85">
-                  <label htmlFor={`intensity-slider-${preset}`}>
-                    Intensitas Halus & Riasan
-                  </label>
-                  <span className="font-mono tabular-nums">
-                    {intensitasPersen}%
-                  </span>
+                <div className="flex items-center justify-between text-xs">
+                  <label htmlFor={`intensity-slider-${preset}`} className="font-semibold text-teks-redup">Kekuatan riasan</label>
+                  <span className="tabular-nums text-teks-redup">{intensitasPersen}%</span>
                 </div>
                 <input
                   id={`intensity-slider-${preset}`}
@@ -594,27 +510,12 @@ export function BeautyFilterPreview({
                   max={100}
                   step={1}
                   value={intensitasPersen}
-                  onChange={(e) =>
-                    setIntensitasPersen(Number(e.target.value))
-                  }
+                  onChange={(e) => setIntensitasPersen(Number(e.target.value))}
                   aria-label="Intensitas Filter Beauty"
-                  className="sikatri-slider mt-1 w-full"
+                  className="sikatri-slider w-full"
                 />
               </div>
             </div>
-          </div>
-
-          <div className="flex items-center justify-between text-[11px] text-white/60 px-1">
-            <span className="inline-flex items-center gap-1.5 text-emerald-300/90">
-              <ShieldCheck
-                className="h-3.5 w-3.5 text-emerald-400"
-                aria-hidden="true"
-              />
-              <span>
-                Kamera diproses 100% di HP ini, tidak dikirim ke server
-              </span>
-            </span>
-            <span>WebGL Bilateral Engine</span>
           </div>
         </div>
       )}

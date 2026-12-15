@@ -21,7 +21,7 @@ export default function TentangPage() {
             Sikatri AR Lab
           </h2>
           <p className="text-sm text-teks-redup">
-            Media Pembelajaran Interaktif dan Filter AR Rias Wajah Sikatri
+            Media Pembelajaran Interaktif dan Filter AR Merias Wajah Sikatri
             (Korektif 8 Tahap) Berbasis Web
           </p>
         </Card>
@@ -62,7 +62,7 @@ export default function TentangPage() {
 
           <div className="space-y-1.5">
             <h3 className="font-isi text-sm font-bold text-teks">
-              Tentang Rias Wajah Sikatri dan Tujuan Penelitian
+              Tentang Merias Wajah Sikatri dan Tujuan Penelitian
             </h3>
             <p className="text-sm leading-relaxed text-teks-redup">
               Rias wajah sikatri dalam pelatihan Tata Kecantikan adalah teknik

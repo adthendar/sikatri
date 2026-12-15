@@ -1,5 +1,6 @@
 "use client";
 
+import { KODE_UNIT_SKKNI } from "@/lib/unit-skkni";
 import React, { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import {
@@ -356,7 +357,7 @@ export function RingkasanClient({ angkatanList, rekap, angkatanAwal }: Ringkasan
       <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between border-b border-garis pb-4">
         <div>
           <p className="text-xs font-bold uppercase tracking-wider text-utama">
-            Unit SKKNI S.96KEC01.081.2 · UPT BLK Jember
+            Unit SKKNI {KODE_UNIT_SKKNI} · UPT BLK Jember
           </p>
           <h1 className="mt-0.5 font-judul text-2xl sm:text-3xl font-bold text-teks">
             Ringkasan Angkatan

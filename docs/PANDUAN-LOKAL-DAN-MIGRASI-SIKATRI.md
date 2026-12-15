@@ -15,11 +15,7 @@ Layanan init menjalankan migrasi Prisma dan seed sebelum web dimulai. Status kel
 
 Migrasi awal membuat skema pada MySQL 8.4 kosong. Untuk berpindah dari PostgreSQL, pertahankan cadangan sumber dan uji salinan lebih dahulu. Migrasi Prisma ini khusus MySQL. Pindahkan data dengan mempertahankan ID, relasi, waktu UTC, hash akses, riwayat persetujuan dan salinan instrumen yang terhubung dengan jawaban. Akun instruktur lama memerlukan kata sandi lokal. Cocokkan jumlah rekaman dan rekap per kelas sebelum mengalihkan port. Instalasi demo laptop hanya memiliki satu peserta tanpa hasil atau progres. Kelas demo memakai instrumen baru.
 
-Untuk memperbarui kode unit data lama, jalankan pada salinan MySQL dan cocokkan jumlah baris sebelum menerapkannya pada basis data tujuan.
-
-```sql
-UPDATE angkatan SET kode_unit = 'S.96KEC01.081.2' WHERE kode_unit = CONCAT('S.96KEC01.', '032', '.2');
-```
+Kode dan judul unit data lama diperbarui otomatis oleh migrasi `202612160001_kode_unit_skkni` saat `prisma migrate deploy` berjalan. Migrasi hanya mengubah kolom `kode_unit` dan `judul_unit` pada tabel `angkatan`. Nilai yang dipakai aplikasi ada di `prisma/unit-skkni.ts`.
 
 ## Mengganti instrumen yang sudah terbit
 

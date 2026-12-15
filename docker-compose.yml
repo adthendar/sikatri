@@ -8,6 +8,9 @@ services:
       MYSQL_USER: sikatri
       MYSQL_PASSWORD: ${MYSQL_PASSWORD:?}
       MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:?}
+    # Hanya loopback: dipakai untuk `npm run dev`, Prisma Studio atau uji integrasi dari host.
+    ports:
+      - "127.0.0.1:${SIKATRI_MYSQL_PORT:-3307}:3306"
     volumes:
       - database:/var/lib/mysql
     healthcheck:

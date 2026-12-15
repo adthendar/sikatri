@@ -1,5 +1,6 @@
 "use client";
 
+import { MODE_UJI } from "@/lib/mode-uji";
 import { usePesertaId } from "@/components/ui/CakupanPeserta";
 import { kepalaPermintaanPeserta, kunciPenyimpananPeserta } from "@/lib/cakupan-peserta";
 import { tandaiArLokal } from "@/lib/progres-lokal";
@@ -32,12 +33,9 @@ import {
   Eye,
   EyeOff,
   Grid,
-  Layers,
   Sliders,
-  FolderOpen,
   Hand,
   Trash2,
-  SplitSquareHorizontal,
   ScanFace,
 } from "lucide-react";
 import {
@@ -247,7 +245,7 @@ function ArStudioInner({
       : "/beranda";
   const paramSikatri = searchParams.get("sikatri") ?? initialSlug ?? null;
 
-  // State 8 Tahap Filter AR Rias Wajah Sikatri (Tahap 0 s.d. Tahap 7)
+  // State 8 Tahap Filter AR Merias Wajah Sikatri (Tahap 0 s.d. Tahap 7)
   const [tahapAktif, setTahapAktif] = useState<IndeksTahapSikatri>(0);
   const [warnaFoundation, setWarnaFoundation] =
     useState<KodeWarnaFoundation>("natural");
@@ -296,7 +294,8 @@ function ArStudioInner({
 
   // UI state panel bawah & geser halus
   const [bukaGeserHalus, setBukaGeserHalus] = useState<boolean>(false);
-  const [panelKecil, setPanelKecil] = useState<boolean>(false);
+  // Di HP panel pengaturan tertutup agar kamera mendapat ruang terbesar.
+  const [panelKecil, setPanelKecil] = useState<boolean>(true);
   const touchStartYRef = useRef<number | null>(null);
 
   // Status deteksi wajah, FPS, foto
@@ -329,7 +328,8 @@ function ArStudioInner({
     deteksiWajah,
   } = useFaceLandmarker();
 
-  const simulasiWajah = isFakeCamera || modeSintetis || searchParams.get("testFace") === "1";
+  const simulasiWajah =
+    MODE_UJI && (isFakeCamera || modeSintetis || searchParams.get("testFace") === "1");
 
   // Refs untuk loop render Canvas 2D dan pencatatan sesi
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -378,6 +378,7 @@ function ArStudioInner({
     warnaFoundation,
     posisiSplitPersen,
     titikJerawatKustom,
+    simulasiKelainan: !autoScanKulit,
     tahanWajahAsli,
     ukuranPersen,
     rotasiDerajat,
@@ -400,6 +401,7 @@ function ArStudioInner({
       warnaFoundation,
       posisiSplitPersen,
       titikJerawatKustom,
+      simulasiKelainan: !autoScanKulit,
       tahanWajahAsli,
       ukuranPersen,
       rotasiDerajat,
@@ -415,6 +417,7 @@ function ArStudioInner({
     warnaFoundation,
     posisiSplitPersen,
     titikJerawatKustom,
+    autoScanKulit,
     tahanWajahAsli,
     ukuranPersen,
     rotasiDerajat,
@@ -633,7 +636,9 @@ function ArStudioInner({
           events: batch,
         }),
       });
-      if (res.ok && sesiIdRef.current === sesiId) {
+      // 400/404 bersifat permanen (data tidak valid atau sesi sudah dihapus): buang batch agar antrean tidak macet.
+      const selesai = res.ok || res.status === 400 || res.status === 404;
+      if (selesai && sesiIdRef.current === sesiId) {
         const terkirim = new Set(batch.map(({ idLokal }) => idLokal));
         antreanEventRef.current = antreanEventRef.current.filter(({ idLokal }) => !terkirim.has(idLokal));
       }
@@ -659,7 +664,7 @@ function ArStudioInner({
       method: "POST",
       headers: kepalaPermintaanPeserta(pesertaId, { "Content-Type": "application/json" }),
       body: JSON.stringify({
-        action: "mulai", idLokal, perangkat: ringkasUserAgent(),
+        action: "mulai", idLokal, mulaiAt: new Date(mulaiMs).toISOString(), perangkat: ringkasUserAgent(),
         sikatriId: sikatriIdAwal, jangkar: jangkarAwal,
       }),
       keepalive: true,
@@ -717,7 +722,9 @@ function ArStudioInner({
           body: JSON.stringify({ sesiId, durasiDetik, rataFps, jumlahFoto, perangkat, events }),
           keepalive: true,
         });
-        if (respons.ok) perbaruiAntrianSesiLokal(catatan, true);
+        if (respons.ok || respons.status === 400 || respons.status === 404) {
+          perbaruiAntrianSesiLokal(catatan, true);
+        }
       } catch {
         // Catatan sudah disimpan untuk sinkronisasi ulang.
       }
@@ -755,7 +762,13 @@ function ArStudioInner({
   const handleBukaKamera = async () => {
     muatGambarSikatri(daftarSikatri);
     sudahAutoScanAwalRef.current = false;
-    const [, kameraBerhasil] = await Promise.all([muatModel(), bukaKamera()]);
+    const [modelBerhasil, kameraBerhasil] = await Promise.all([muatModel(), bukaKamera()]);
+    if (kameraBerhasil && !modelBerhasil) {
+      // Tanpa deteksi wajah nyata, sesi tidak dicatat agar durasi pemakaian tetap valid.
+      tutupKamera();
+      tampilkanNotifikasi("Mesin deteksi wajah gagal dimuat. Periksa koneksi internet lalu coba lagi.");
+      return;
+    }
     if (kameraBerhasil) {
       waktuTerakhirWajahAdaRef.current = performance.now();
       resetStateSmoothing(smoothingRef.current);
@@ -764,11 +777,11 @@ function ArStudioInner({
   };
 
   const handleScanUlangKulit = useCallback(
-    (tampilkanToast = true) => {
+    (tampilkanToast = true): boolean => {
       const lm = landmarksTerakhirRef.current;
       if (!lm) {
         if (tampilkanToast) tampilkanNotifikasi("Posisikan wajah di kamera sebelum memindai.");
-        return;
+        return false;
       }
       sudahAutoScanAwalRef.current = true;
       const hasil = pindaiKelainanKulitWajah({
@@ -785,6 +798,7 @@ function ArStudioInner({
           `Auto-Scan: ${hasil.jumlahKemerahan} titik merah & ${hasil.jumlahGelap} area gelap terdeteksi`
         );
       }
+      return true;
     },
     [tampilkanNotifikasi, videoRef]
   );
@@ -1215,314 +1229,141 @@ function ArStudioInner({
   const infoTahapAktif = getInfoTahap(tahapAktif);
 
   // ============================================================================
-  // TAMPILAN 1: LAYAR IZIN KAMERA / MEMUAT MODEL / GALAT (Filter AR Rias Wajah Sikatri Korektif)
+  // TAMPILAN 1: LAYAR IZIN KAMERA / MEMUAT MODEL / GALAT (Filter AR Merias Wajah Sikatri Korektif)
   // ============================================================================
   if (statusKamera !== "aktif") {
     const sedangMemuat =
       statusKamera === "meminta" || statusModel === "memuat";
+    const kameraGagal =
+      statusKamera === "ditolak" ||
+      statusKamera === "tidak_didukung" ||
+      statusKamera === "galat";
+    const modelGagal = statusModel === "galat";
 
     return (
-      <div
-        className="ar-studio-dark min-h-dvh w-full bg-[#110F14] text-[#F5EFF1] flex flex-col"
-        style={{ colorScheme: "dark", accentColor: "#F43F5E" }}
-      >
-        <header className="sticky top-0 z-30 h-14 w-full border-b border-white/10 bg-[#17141B]">
-          <div className="mx-auto flex h-full max-w-5xl items-center justify-between px-4">
-            <div className="flex items-center gap-2.5">
-              <button
-                type="button"
-                onClick={() => router.push(tujuanKembali)}
-                aria-label="Kembali"
-                className="-ml-1 flex h-11 w-11 items-center justify-center rounded-lg text-white/90 hover:bg-white/10 active:scale-95 transition-colors cursor-pointer"
-              >
-                <ChevronLeft className="h-5 w-5" aria-hidden="true" />
-              </button>
-              <h1 className="font-judul text-lg font-bold tracking-tight text-white">
-                AR Studio
-              </h1>
-            </div>
-
-            <div className="text-xs font-medium text-white/65">
-              478 Titik Wajah / 8 Tahap Korektif
-            </div>
+      <div className="ar-studio min-h-dvh w-full bg-latar text-teks flex flex-col">
+        <header className="sticky top-0 z-30 h-14 w-full border-b border-garis bg-latar">
+          <div className="mx-auto flex h-full max-w-3xl items-center gap-2 px-3">
+            <button
+              type="button"
+              onClick={() => router.push(tujuanKembali)}
+              aria-label="Kembali"
+              className="flex h-11 w-11 items-center justify-center rounded-lg text-teks hover:bg-utama-muda active:bg-garis transition-colors cursor-pointer"
+            >
+              <ChevronLeft className="h-5 w-5" aria-hidden="true" />
+            </button>
+            <h1 className="font-judul text-lg font-bold text-teks">Studio AR</h1>
           </div>
         </header>
 
-        <main className="mx-auto flex w-full max-w-4xl flex-1 flex-col justify-center px-4 py-6">
-          <div className="grid grid-cols-1 gap-6 md:grid-cols-12 md:items-center rounded-2xl border border-white/10 bg-[#1A1620] p-5 sm:p-7">
-            {/* Kolom Kiri: Ilustrasi 8 Tahap Rias Wajah Sikatri (Korektif Kelainan Kulit) */}
-            <div className="md:col-span-5 flex flex-col items-center">
-              <div className="relative flex h-60 w-60 items-center justify-center rounded-xl border border-white/15 bg-[#1E1924] overflow-hidden">
-                <svg
-                  viewBox="0 0 220 220"
-                  className="relative z-10 h-52 w-52"
-                  aria-hidden="true"
-                >
-                  {/* Bingkai Viewfinder */}
-                  <path
-                    d="M32 58 V40 Q32 34 38 34 H56"
-                    fill="none"
-                    stroke="#F43F5E"
-                    strokeWidth="3.5"
-                    strokeLinecap="round"
-                  />
-                  <path
-                    d="M164 34 H182 Q188 34 188 40 V58"
-                    fill="none"
-                    stroke="#F43F5E"
-                    strokeWidth="3.5"
-                    strokeLinecap="round"
-                  />
-                  <path
-                    d="M32 162 V180 Q32 186 38 186 H56"
-                    fill="none"
-                    stroke="#F43F5E"
-                    strokeWidth="3.5"
-                    strokeLinecap="round"
-                  />
-                  <path
-                    d="M164 186 H182 Q188 186 188 180 V162"
-                    fill="none"
-                    stroke="#F43F5E"
-                    strokeWidth="3.5"
-                    strokeLinecap="round"
-                  />
+        <main className="mx-auto flex w-full max-w-3xl flex-1 flex-col gap-6 px-4 py-6 md:flex-row md:items-center md:gap-10">
+          {/* Ilustrasi zona: menunjukkan apa yang akan dilatih (korektor hijau, oranye, highlight, shading). */}
+          <figure className="mx-auto w-full max-w-[264px] shrink-0">
+            <div className="rounded-2xl border border-garis bg-permukaan p-4">
+              <svg viewBox="46 36 128 150" className="mx-auto h-auto w-3/4" aria-hidden="true">
+                <ellipse cx="110" cy="112" rx="54" ry="66" fill="#3A2A30" />
+                <ellipse cx="110" cy="112" rx="44" ry="55" fill="#E8BFA7" />
+                <path d="M82 94 Q92 89 101 93" fill="none" stroke="#3B2520" strokeWidth="3" strokeLinecap="round" />
+                <path d="M119 93 Q128 89 138 94" fill="none" stroke="#3B2520" strokeWidth="3" strokeLinecap="round" />
+                <circle cx="92" cy="103" r="4" fill="#231815" />
+                <circle cx="128" cy="103" r="4" fill="#231815" />
+                <path d="M100 140 Q110 146 120 140" fill="none" stroke="#9F415A" strokeWidth="2.5" strokeLinecap="round" />
+                <line x1="110" y1="66" x2="110" y2="92" stroke="#F6E7A8" strokeWidth="3" strokeLinecap="round" />
+                <path d="M72 112 Q86 110 96 123 Q88 135 74 127 Z" fill="rgba(74, 160, 110, 0.35)" stroke="#2F7A52" strokeWidth="1.5" strokeDasharray="3 2" />
+                <path d="M148 110 Q134 108 124 121 Q132 133 146 125 Z" fill="rgba(232, 140, 70, 0.35)" stroke="#B4652A" strokeWidth="1.5" strokeDasharray="3 2" />
+                <path d="M70 124 Q82 158 110 163 Q138 158 150 124" fill="none" stroke="#8A6248" strokeWidth="2" strokeDasharray="4 3" />
+              </svg>
+            </div>
+            <figcaption className="mt-3 grid grid-cols-2 gap-x-3 gap-y-1.5 text-xs text-teks-redup">
+              <span className="flex items-center gap-1.5"><span className="h-2.5 w-2.5 rounded-full bg-[#2F7A52]" aria-hidden="true" />Korektor hijau</span>
+              <span className="flex items-center gap-1.5"><span className="h-2.5 w-2.5 rounded-full bg-[#B4652A]" aria-hidden="true" />Korektor oranye</span>
+              <span className="flex items-center gap-1.5"><span className="h-2.5 w-2.5 rounded-full bg-[#E3C75A]" aria-hidden="true" />Highlight</span>
+              <span className="flex items-center gap-1.5"><span className="h-2.5 w-2.5 rounded-full bg-[#8A6248]" aria-hidden="true" />Shading</span>
+            </figcaption>
+          </figure>
 
-                  {/* Rambut & Wajah */}
-                  <ellipse cx="110" cy="112" rx="54" ry="66" fill="#231B20" />
-                  <ellipse cx="110" cy="112" rx="44" ry="55" fill="#E8BFA7" />
-
-                  {/* Alis & Mata */}
-                  <path
-                    d="M82 94 Q92 89 101 93"
-                    fill="none"
-                    stroke="#3B2520"
-                    strokeWidth="3"
-                    strokeLinecap="round"
-                  />
-                  <path
-                    d="M119 93 Q128 89 138 94"
-                    fill="none"
-                    stroke="#3B2520"
-                    strokeWidth="3"
-                    strokeLinecap="round"
-                  />
-                  <circle cx="92" cy="103" r="4" fill="#231815" />
-                  <circle cx="128" cy="103" r="4" fill="#231815" />
-
-                  {/* Garis Panduan HIGHLIGHT (Kuning - Dahi, Hidung, Bawah Mata) */}
-                  <line
-                    x1="110"
-                    y1="66"
-                    x2="110"
-                    y2="92"
-                    stroke="#FEF08A"
-                    strokeWidth="2.5"
-                    strokeLinecap="round"
-                  />
-                  <path
-                    d="M105 96 L104 122 Q110 127 116 122 L115 96"
-                    fill="none"
-                    stroke="#FEF08A"
-                    strokeWidth="2"
-                  />
-
-                  {/* Zona KOREKTOR HIJAU pada Jerawat (Pipi Kiri) */}
-                  <path
-                    d="M72 112 Q86 110 96 123 Q88 135 74 127 Z"
-                    fill="rgba(52, 211, 153, 0.34)"
-                    stroke="#34D399"
-                    strokeWidth="1.5"
-                    strokeDasharray="3 2"
-                  />
-
-                  {/* Zona KOREKTOR ORANYE pada Dark Circle & Flek (Pipi Kanan) */}
-                  <path
-                    d="M148 110 Q134 108 124 121 Q132 133 146 125 Z"
-                    fill="rgba(251, 146, 60, 0.34)"
-                    stroke="#FB923C"
-                    strokeWidth="1.5"
-                    strokeDasharray="3 2"
-                  />
-
-                  {/* Garis SHADING / KONTUR (Amber - Rahang & Dagu) */}
-                  <path
-                    d="M70 124 Q82 158 110 163 Q138 158 150 124"
-                    fill="none"
-                    stroke="#F59E0B"
-                    strokeWidth="2"
-                    strokeDasharray="4 3"
-                  />
-
-                  {/* Label Badge Mini */}
-                  <rect
-                    x="130"
-                    y="62"
-                    width="52"
-                    height="14"
-                    rx="4"
-                    fill="#FEF08A"
-                  />
-                  <text
-                    x="156"
-                    y="72"
-                    fontSize="7"
-                    fontWeight="bold"
-                    textAnchor="middle"
-                    fill="#422006"
-                  >
-                    HIGHLIGHT
-                  </text>
-
-                  <rect
-                    x="22"
-                    y="108"
-                    width="48"
-                    height="14"
-                    rx="4"
-                    fill="#A7F3D0"
-                  />
-                  <text
-                    x="46"
-                    y="118"
-                    fontSize="7"
-                    fontWeight="bold"
-                    textAnchor="middle"
-                    fill="#064E3B"
-                  >
-                    KOREKTOR
-                  </text>
-                </svg>
-              </div>
-
-              <div className="mt-3 flex flex-wrap justify-center gap-1.5 text-[11px]">
-                <span className="rounded-md bg-rose-400/15 border border-rose-400/40 px-2 py-0.5 text-rose-200">
-                  1. Primer
-                </span>
-                <span className="rounded-md bg-emerald-400/15 border border-emerald-400/40 px-2 py-0.5 text-emerald-200">
-                  2. Korektor Hijau/Oranye
-                </span>
-                <span className="rounded-md bg-amber-400/15 border border-amber-400/40 px-2 py-0.5 text-amber-200">
-                  3. Foundation & Shading
-                </span>
-                <span className="rounded-md bg-yellow-400/15 border border-yellow-400/40 px-2 py-0.5 text-yellow-200">
-                  4. Highlight & Bedak
-                </span>
-              </div>
+          <div className="flex flex-1 flex-col gap-5">
+            <div>
+              <h2 className="font-judul text-2xl font-bold leading-tight text-teks sm:text-3xl">
+                Latih riasan sikatri di wajahmu
+              </h2>
+              <p className="mt-2 text-sm leading-relaxed text-teks-redup">
+                Delapan tahap, dari mengenali kelainan kulit sampai bedak. Kamera hanya
+                bekerja di HP ini: wajahmu tidak direkam dan tidak dikirim. Foto yang kamu
+                ambil tersimpan di Galeri HP ini saja.
+              </p>
             </div>
 
-            {/* Kolom Kanan: Penjelasan Privasi, Tips & Tombol Buka Kamera */}
-            <div className="md:col-span-7 flex flex-col justify-between space-y-5">
-              <div>
-                <p className="text-xs font-semibold tracking-wide uppercase text-rose-300">
-                  Simulasi Rias Wajah Sikatri Korektif 8 Tahap
-                </p>
-
-                <h2 className="mt-1.5 font-judul text-2xl sm:text-3xl font-bold text-white">
-                  Coba sikatri di wajahmu
-                </h2>
-
-                <p className="mt-2 text-sm leading-relaxed text-white/75">
-                  Kamera hanya dipakai di HP ini. Wajahmu tidak direkam, tidak
-                  disimpan, dan tidak dikirim ke mana pun. Pelajari langkah
-                  menyamarkan jerawat, bekas jerawat, flek, dark circle, dan
-                  smile line tahap demi tahap.
-                </p>
-              </div>
-
-              {sedangMemuat && (
-                <div className="rounded-xl border border-rose-500/40 bg-rose-500/10 p-4">
-                  <div className="flex items-center justify-between text-sm font-semibold text-rose-200">
-                    <span>{teksStatusMemuat}</span>
-                    <span>{persenMemuat}%</span>
-                  </div>
-                  <div className="mt-2.5 h-2 w-full overflow-hidden rounded-full bg-white/10">
-                    <div
-                      className="h-full rounded-full bg-rose-500 transition-all duration-300"
-                      style={{ width: `${Math.max(10, persenMemuat)}%` }}
-                    />
-                  </div>
+            {sedangMemuat && (
+              <div role="status" className="rounded-xl border border-garis bg-permukaan p-4">
+                <div className="flex items-center justify-between gap-3 text-sm font-semibold text-teks">
+                  <span>{teksStatusMemuat}</span>
+                  <span className="tabular-nums text-teks-redup">{persenMemuat}%</span>
                 </div>
-              )}
+                <div className="mt-3 h-1.5 w-full overflow-hidden rounded-full bg-utama-muda">
+                  <div
+                    className="h-full rounded-full bg-utama transition-[width] duration-300 motion-reduce:transition-none"
+                    style={{ width: `${Math.max(10, persenMemuat)}%` }}
+                  />
+                </div>
+              </div>
+            )}
 
-              {(statusKamera === "ditolak" ||
-                statusKamera === "tidak_didukung" ||
-                statusKamera === "galat") && (
-                <div
-                  role="alert"
-                  className="rounded-xl border border-amber-500/50 bg-amber-500/15 p-4 text-left"
-                >
-                  <div className="flex items-start gap-3">
-                    <AlertTriangle
-                      className="mt-0.5 h-5 w-5 shrink-0 text-amber-400"
-                      aria-hidden="true"
-                    />
-                    <div className="space-y-1 text-sm text-white">
-                      <p className="font-semibold text-amber-200">
-                        {statusKamera === "tidak_didukung"
+            {(kameraGagal || modelGagal) && (
+              <div role="alert" className="rounded-xl border border-peringatan/30 bg-peringatan-muda p-4">
+                <div className="flex items-start gap-3">
+                  <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0 text-peringatan" aria-hidden="true" />
+                  <div className="space-y-1 text-sm">
+                    <p className="font-semibold text-teks">
+                      {modelGagal && !kameraGagal
+                        ? "Deteksi wajah belum bisa dimuat"
+                        : statusKamera === "tidak_didukung"
                           ? "Buka aplikasi ini di Google Chrome terbaru"
                           : "Izin kamera ditolak"}
-                      </p>
-                      <p className="text-xs leading-relaxed text-white/80">
-                        {pesanGalat ??
-                          "Ketuk ikon gembok di bilah alamat Google Chrome lalu izinkan kamera dan ketuk Coba Lagi."}
-                      </p>
-                    </div>
+                    </p>
+                    <p className="leading-relaxed text-teks-redup">
+                      {modelGagal && !kameraGagal
+                        ? teksStatusMemuat
+                        : pesanGalat ??
+                          "Ketuk ikon gembok di bilah alamat Google Chrome, izinkan kamera, lalu ketuk Coba Lagi."}
+                    </p>
                   </div>
                 </div>
-              )}
-
-              <div className="rounded-xl border border-white/10 bg-white/[0.03] p-4">
-                <p className="text-xs font-bold tracking-wider uppercase text-white/60">
-                  Tips supaya AR akurat
-                </p>
-                <ul className="mt-3 grid grid-cols-1 gap-2.5 sm:grid-cols-3 text-xs text-white/90">
-                  <li className="flex items-center gap-2.5 rounded-lg bg-white/[0.03] p-2.5 border border-white/5">
-                    <Sun
-                      className="h-4 w-4 shrink-0 text-amber-400"
-                      aria-hidden="true"
-                    />
-                    <span>Cari tempat yang terang</span>
-                  </li>
-                  <li className="flex items-center gap-2.5 rounded-lg bg-white/[0.03] p-2.5 border border-white/5">
-                    <Glasses
-                      className="h-4 w-4 shrink-0 text-emerald-400"
-                      aria-hidden="true"
-                    />
-                    <span>Lepas kacamata sementara</span>
-                  </li>
-                  <li className="flex items-center gap-2.5 rounded-lg bg-white/[0.03] p-2.5 border border-white/5">
-                    <Smartphone
-                      className="h-4 w-4 shrink-0 text-rose-400"
-                      aria-hidden="true"
-                    />
-                    <span>Pegang HP sejajar dengan wajah</span>
-                  </li>
-                </ul>
               </div>
+            )}
 
-              <div className="space-y-2 text-center">
-                <button
-                  type="button"
-                  disabled={sedangMemuat}
-                  onClick={handleBukaKamera}
-                  className="inline-flex min-h-[52px] w-full items-center justify-center gap-2.5 rounded-xl bg-utama px-6 py-3.5 text-base font-bold text-white hover:bg-utama-gelap active:scale-[0.99] disabled:opacity-50 transition-colors cursor-pointer"
-                >
-                  {statusKamera === "ditolak" || statusKamera === "galat" ? (
-                    <RefreshCw className="h-5 w-5" aria-hidden="true" />
-                  ) : (
-                    <Camera className="h-5 w-5" aria-hidden="true" />
-                  )}
-                  <span>
-                    {statusKamera === "ditolak" || statusKamera === "galat"
-                      ? "Coba Lagi Buka Kamera"
-                      : "Buka Kamera"}
-                  </span>
-                </button>
-                <p className="text-xs text-white/55">
-                  Pertama kali butuh internet untuk menyiapkan AR
-                </p>
-              </div>
+            <ul className="space-y-2 text-sm text-teks">
+              <li className="flex items-center gap-3">
+                <Sun className="h-4 w-4 shrink-0 text-utama" aria-hidden="true" />
+                Cari tempat terang, cahaya dari depan wajah
+              </li>
+              <li className="flex items-center gap-3">
+                <Glasses className="h-4 w-4 shrink-0 text-utama" aria-hidden="true" />
+                Lepas kacamata sebentar
+              </li>
+              <li className="flex items-center gap-3">
+                <Smartphone className="h-4 w-4 shrink-0 text-utama" aria-hidden="true" />
+                Pegang HP sejajar wajah, sekitar satu lengan
+              </li>
+            </ul>
+
+            <div className="space-y-2">
+              <button
+                type="button"
+                disabled={sedangMemuat}
+                onClick={handleBukaKamera}
+                className="inline-flex min-h-[52px] w-full items-center justify-center gap-2.5 rounded-xl bg-utama px-6 py-3.5 text-base font-bold text-white hover:bg-utama-gelap active:bg-utama-gelap disabled:cursor-not-allowed disabled:opacity-60 transition-colors cursor-pointer"
+              >
+                {kameraGagal || modelGagal ? (
+                  <RefreshCw className="h-5 w-5" aria-hidden="true" />
+                ) : (
+                  <Camera className="h-5 w-5" aria-hidden="true" />
+                )}
+                <span>{kameraGagal || modelGagal ? "Coba Lagi Buka Kamera" : "Buka Kamera"}</span>
+              </button>
+              <p className="text-center text-xs text-teks-redup">
+                Pembukaan pertama butuh internet untuk mengunduh deteksi wajah.
+              </p>
             </div>
           </div>
         </main>
@@ -1531,213 +1372,117 @@ function ArStudioInner({
   }
 
   // ============================================================================
-  // TAMPILAN 2: AR STUDIO AKTIF (FILTER AR RIAS WAJAH SIKATRI KOREKTIF 8 TAHAP)
+  // TAMPILAN 2: STUDIO AR AKTIF
+  // Kamera menjadi fokus. Kontrol harian (rana, tahap, alat titik) selalu terlihat;
+  // pengaturan halus ada di panel "Atur" agar tidak menutupi wajah.
   // ============================================================================
+  const tombolAlat =
+    "inline-flex min-h-11 items-center gap-1.5 rounded-lg border px-3 text-xs font-semibold transition-colors cursor-pointer";
+  const alatNormal = "border-garis bg-permukaan text-teks hover:border-batas-kontrol";
+  const alatAktif = "border-utama bg-utama text-white";
+  const labelBagian = "text-xs font-semibold text-teks-redup";
+
   return (
-    <div
-      className="ar-studio-dark relative h-dvh w-full overflow-hidden bg-[#121016] text-[#F3EEF0] select-none flex flex-col"
-      style={{ colorScheme: "dark", accentColor: "#F43F5E" }}
-    >
-      {/* 1. TOP STUDIO HEADER BAR */}
-      <header className="z-30 flex min-h-12 shrink-0 items-center justify-between gap-2 border-b border-white/10 bg-[#18151E] px-2 py-1 sm:px-3">
-        <div className="flex items-center gap-2">
-          <button
-            type="button"
-            onClick={handleKeluarAR}
-            aria-label="Kembali"
-            className="flex h-11 w-11 items-center justify-center rounded-lg bg-white/5 text-white hover:bg-white/15 active:scale-95 transition-colors cursor-pointer"
-          >
-            <ChevronLeft className="h-5 w-5" aria-hidden="true" />
-          </button>
-          <div className="flex items-center gap-2">
-            <span className="hidden font-judul text-sm font-bold text-white sm:inline">
-              Sikatri AR Studio
-            </span>
-            <span className="hidden md:inline-flex items-center rounded bg-white/10 px-2 py-0.5 text-[10px] font-semibold text-white/80">
-              Korektif 8 Tahap
-            </span>
-          </div>
-        </div>
-
-        <div className="flex min-w-0 flex-wrap items-center justify-center gap-x-2 gap-y-0.5">
-          {wajahTerdeteksi ? (
-            <div
-              role="status"
-              aria-live="polite"
-              className="flex items-center gap-1.5 rounded-md bg-emerald-500/20 border border-emerald-400/40 px-2.5 py-1 text-xs font-semibold text-emerald-200"
-            >
-              <span className="h-2 w-2 rounded-full bg-emerald-400" />
-              <span>Wajah terdeteksi</span>
-            </div>
-          ) : (
-            <div
-              role="status"
-              aria-live="polite"
-              className="flex items-center gap-1.5 rounded-md bg-amber-500/20 border border-amber-400/40 px-2.5 py-1 text-xs font-medium text-amber-200"
-            >
-              <span className="h-2 w-2 rounded-full bg-amber-400" />
-              <span>Mencari wajah...</span>
-            </div>
-          )}
-
-          <span
-            data-testid="badge-webgl-hd"
-            className="hidden items-center rounded-md border border-rose-400/40 bg-rose-500/20 px-2 py-1 text-xs font-bold text-rose-200 lg:inline-flex"
-          >
-            WebGL HD
-          </span>
-
-          <span data-testid="fps-rata-sesi" className="text-center text-[11px] text-white/80 tabular-nums">
-            {rataFpsSesi === null ? "Mengukur FPS" : `Rata-rata ${rataFpsSesi.toLocaleString("id-ID")} FPS`}
-          </span>
-        </div>
-
-        {/* Kontrol Cepat Studio: Garis Panduan (Face Guide), Mesh 478, Cermin, Reset */}
-        <div className="flex items-center gap-1.5">
-          <button
-            type="button"
-            onClick={() => setTampilkanPanduanWajah((prev) => !prev)}
-            aria-pressed={tampilkanPanduanWajah}
-            aria-label="Face Guide Garis Panduan"
-            title="Tampilkan Garis Oval Putus-Putus Panduan Zona (Face Guide)"
-            className={[
-              "inline-flex h-11 min-w-11 items-center justify-center gap-1.5 rounded-lg px-2.5 text-xs font-semibold transition-all cursor-pointer",
-              tampilkanPanduanWajah
-                ? "bg-amber-400/20 border border-amber-400/50 text-amber-200"
-                : "bg-white/5 border border-white/10 text-white/70 hover:bg-white/10",
-            ].join(" ")}
-          >
-            {tampilkanPanduanWajah ? (
-              <Eye className="h-3.5 w-3.5 text-amber-300" />
-            ) : (
-              <EyeOff className="h-3.5 w-3.5" />
-            )}
-            <span className="hidden sm:inline">Face Guide</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setTampilkanMeshWajah((prev) => !prev)}
-            aria-pressed={tampilkanMeshWajah}
-            title="Tampilkan 478 Titik Mesh Wajah"
-            className={[
-              "hidden h-11 min-w-11 items-center justify-center gap-1 rounded-lg px-2.5 text-xs font-semibold transition-all cursor-pointer sm:inline-flex",
-              tampilkanMeshWajah
-                ? "bg-sky-400/20 border border-sky-400/50 text-sky-200"
-                : "bg-white/5 border border-white/10 text-white/70 hover:bg-white/10",
-            ].join(" ")}
-          >
-            <Grid className="h-3.5 w-3.5" />
-            <span className="hidden lg:inline">Mesh</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={handleToggleCermin}
-            aria-label="Cermin"
-            aria-pressed={cermin}
-            title="Cermin"
-            className={[
-              "flex h-11 w-11 items-center justify-center rounded-lg transition-all cursor-pointer",
-              cermin
-                ? "bg-white/10 text-white hover:bg-white/20"
-                : "bg-rose-600 text-white",
-            ].join(" ")}
-          >
-            <FlipHorizontal2 className="h-4 w-4" />
-          </button>
-
-          <button
-            type="button"
-            onClick={handleResetPengaturan}
-            aria-label="Reset"
-            title="Reset"
-            className="flex h-11 w-11 items-center justify-center rounded-lg bg-white/10 text-white hover:bg-white/20 transition-all cursor-pointer"
-          >
-            <RotateCcw className="h-4 w-4" />
-          </button>
-        </div>
+    <div className="ar-studio relative flex h-dvh w-full select-none flex-col overflow-hidden bg-latar text-teks">
+      <header className="z-30 flex h-14 shrink-0 items-center gap-2 border-b border-garis bg-latar px-2 sm:px-3">
+        <button
+          type="button"
+          onClick={handleKeluarAR}
+          aria-label="Kembali"
+          className="flex h-11 w-11 items-center justify-center rounded-lg text-teks hover:bg-utama-muda active:bg-garis transition-colors cursor-pointer"
+        >
+          <ChevronLeft className="h-5 w-5" aria-hidden="true" />
+        </button>
+        <h1 className="min-w-0 flex-1 truncate font-judul text-lg font-bold text-teks">Studio AR</h1>
+        <button
+          type="button"
+          onClick={handleToggleCermin}
+          aria-label="Cermin"
+          aria-pressed={cermin}
+          title={cermin ? "Cermin aktif" : "Cermin mati"}
+          className={[
+            "flex h-11 w-11 items-center justify-center rounded-lg border transition-colors cursor-pointer",
+            cermin ? "border-transparent text-teks hover:bg-utama-muda" : "border-utama bg-utama-muda text-utama",
+          ].join(" ")}
+        >
+          <FlipHorizontal2 className="h-5 w-5" aria-hidden="true" />
+        </button>
+        <button
+          type="button"
+          onClick={handleResetPengaturan}
+          aria-label="Reset"
+          title="Kembalikan pengaturan awal"
+          className="flex h-11 w-11 items-center justify-center rounded-lg text-teks hover:bg-utama-muda active:bg-garis transition-colors cursor-pointer"
+        >
+          <RotateCcw className="h-5 w-5" aria-hidden="true" />
+        </button>
       </header>
 
-      {/* 2. WORKSPACE UTAMA: 3-Pane Grid di Desktop, Bottom Sheet di Mobile */}
-      <div className="flex-1 flex flex-col md:grid md:grid-cols-[280px_1fr_320px] overflow-hidden">
-        {/* ====================================================================
-            TENGAH (Desktop Col 2 / Mobile Top): PREVIEW VIEWPORT & CANVAS AR
-           ==================================================================== */}
-        <div className="relative flex-1 md:col-start-2 md:row-start-1 w-full overflow-hidden bg-[#1D1922] flex flex-col">
-          {/* Banner Instruksi Tahap Aktif + Penghitung Tahap (1/8 s.d. 8/8) */}
-          <div className="z-20 flex items-center justify-between gap-2 border-b border-white/10 bg-[#15121B]/95 px-3 py-2 backdrop-blur-md">
+      <div className="flex min-h-0 flex-1 flex-col md:grid md:grid-cols-[minmax(0,1fr)_360px]">
+        <main className="relative flex min-h-0 flex-1 flex-col">
+          {/* Banner tahap: satu instruksi yang bisa dibaca sambil melihat wajah. */}
+          <div
+            data-testid="banner-tahap-sikatri"
+            className="z-20 flex items-center gap-2 border-b border-garis bg-permukaan px-2 py-2"
+          >
             <button
               type="button"
-              onClick={() =>
-                handlePilihTahap(((tahapAktif + 7) % 8) as IndeksTahapSikatri)
-              }
+              onClick={() => handlePilihTahap(((tahapAktif + 7) % 8) as IndeksTahapSikatri)}
               aria-label="Tahap sebelumnya"
-              className="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg bg-white/5 text-white hover:bg-white/15 cursor-pointer"
+              className="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg text-teks hover:bg-utama-muda cursor-pointer"
             >
-              <ChevronLeft className="h-4 w-4" />
+              <ChevronLeft className="h-5 w-5" aria-hidden="true" />
             </button>
-
-            <div
-              data-testid="banner-tahap-sikatri"
-              className="flex flex-1 flex-col items-center text-center min-w-0"
-            >
-              <div className="flex w-full items-center justify-center gap-2">
-                <span
-                  data-testid="nomor-tahap-sikatri"
-                  className="inline-flex shrink-0 items-center rounded-md px-2 py-0.5 text-[11px] font-extrabold text-[#121016]"
-                  style={{ backgroundColor: infoTahapAktif.warnaAksen }}
-                >
-                  {infoTahapAktif.nomor}
-                </span>
-                <span className="min-w-0 text-xs font-bold leading-snug text-white sm:text-sm">
-                  {infoTahapAktif.instruksi}
-                </span>
-              </div>
-              {tahapAktif === 7 && (
-                <span className="text-[11px] text-white/85">
-                  Kiri: kelainan kulit. Kanan: hasil akhir.
-                </span>
-              )}
-              <span className="mt-0.5 max-w-md text-[11px] leading-snug text-white/75">
-                {modeTapJerawat && (tahapAktif === 0 || tahapAktif === 2)
-                  ? "Mode titik aktif. Ketuk zona wajah untuk menambah titik."
-                  : "Ketuk layar wajah untuk lanjut ke tahap berikutnya"}
+            <div className="flex min-w-0 flex-1 items-center gap-3">
+              {/* Nomor besar sama dengan nomor pada pilihan tahap (0 sampai 7). */}
+              <span aria-hidden="true" className="w-6 shrink-0 text-center font-judul text-3xl font-bold italic leading-none text-utama">
+                {tahapAktif}
               </span>
+              <div className="min-w-0">
+                <p className="text-sm font-semibold leading-snug text-teks">
+                  <span className="sr-only">Tahap {tahapAktif}: </span>
+                  {infoTahapAktif.instruksi.replace(/^Tahap \d+:\s*/, "")}
+                </p>
+                <p className="text-xs leading-snug text-teks-redup">
+                  <span data-testid="nomor-tahap-sikatri" className="tabular-nums">{infoTahapAktif.nomor}</span>
+                  {" · "}
+                  {tahapAktif === 7
+                    ? "Kiri: kelainan kulit. Kanan: hasil akhir."
+                    : modeTapJerawat && (tahapAktif === 0 || tahapAktif === 2)
+                      ? "Ketuk wajah untuk menandai titik."
+                      : "Ketuk wajah untuk lanjut."}
+                </p>
+              </div>
             </div>
-
             <button
               type="button"
-              onClick={() =>
-                handlePilihTahap(((tahapAktif + 1) % 8) as IndeksTahapSikatri)
-              }
+              onClick={() => handlePilihTahap(((tahapAktif + 1) % 8) as IndeksTahapSikatri)}
               aria-label="Tahap berikutnya"
-              className="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg bg-white/5 text-white hover:bg-white/15 cursor-pointer"
+              className="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg text-teks hover:bg-utama-muda cursor-pointer"
             >
-              <ChevronRight className="h-4 w-4" aria-hidden="true" />
+              <ChevronRight className="h-5 w-5" aria-hidden="true" />
             </button>
           </div>
 
           {simulasiWajah && (
-            <p className="shrink-0 bg-amber-950 px-3 py-1 text-center text-xs font-semibold text-amber-100">
+            <p className="shrink-0 bg-peringatan-muda px-3 py-1 text-center text-xs font-semibold text-peringatan">
               Mode simulasi wajah
             </p>
           )}
 
           {autoScanKulit && hasilAutoScan?.titik.length === 0 && (
-            <p role="status" className="bg-black px-3 py-1 text-center text-xs text-white">
+            <p role="status" className="shrink-0 border-b border-garis bg-permukaan px-3 py-1.5 text-center text-xs text-teks-redup">
               {hasilAutoScan.alasan === "VIDEO_BELUM_SIAP"
                 ? "Kamera belum siap. Tunggu sebentar lalu coba lagi."
-                : "Deteksi otomatis belum menemukan titik yang jelas. Coba cahaya lebih merata atau gunakan Tap Jerawat pada tahap 1 atau 3."}
+                : "Deteksi otomatis belum menemukan titik yang jelas. Coba cahaya lebih merata atau tandai titik sendiri."}
             </p>
           )}
-          {/* Area Sentuh Kamera (Tap-to-Advance atau Tap-to-Place Acne Spot) */}
+
           <div
             onClick={handleTapViewportKamera}
             data-testid="ar-camera-viewport"
-            className="relative flex-1 w-full overflow-hidden cursor-pointer"
+            className="relative min-h-0 flex-1 w-full overflow-hidden bg-teks cursor-pointer"
           >
-            {/* Elemen Video Kamera Depan */}
             <video
               ref={videoRef}
               width={640}
@@ -1745,13 +1490,8 @@ function ArStudioInner({
               playsInline
               muted
               autoPlay
-              className={[
-                "absolute inset-0 h-full w-full object-cover",
-                cermin ? "-scale-x-100" : "",
-              ].join(" ")}
+              className={["absolute inset-0 h-full w-full object-cover", cermin ? "-scale-x-100" : ""].join(" ")}
             />
-
-            {/* Canvas 2D Overlay 8 Tahap Rias Wajah Sikatri Korektif */}
             <canvas
               ref={canvasRef}
               width={640}
@@ -1766,102 +1506,54 @@ function ArStudioInner({
               className="pointer-events-none absolute inset-0 h-full w-full object-cover"
             />
 
-            {/* Info kecil penurunan resolusi otomatis bila HP lambat (FR-42) */}
-            {resolusiRendah && (
-              <div className="absolute top-3 left-0 right-0 z-20 flex justify-center px-4">
-                <div className="flex items-center gap-1.5 rounded-lg bg-[#18151E]/90 border border-amber-400/30 px-3 py-1 text-[11px] text-amber-200">
-                  <span>Resolusi hemat aktif agar AR tetap lancar</span>
-                </div>
-              </div>
-            )}
+            {/* Status wajah hanya ditampilkan saat perlu tindakan; saat terdeteksi cukup diumumkan ke pembaca layar. */}
+            <p role="status" aria-live="polite" className="sr-only">
+              {wajahTerdeteksi ? "Wajah terdeteksi" : "Mencari wajah"}
+            </p>
 
-            {/* Petunjuk saat wajah tidak terdeteksi lebih dari 1 detik (FR-39 & Uji #12) */}
-            {tampilkanPetunjukWajah && (
-              <div
-                role="alert"
-                data-testid="petunjuk-wajah-hilang"
-                className="absolute bottom-14 left-0 right-0 z-20 mx-auto flex max-w-sm justify-center px-4"
-              >
-                <div className="flex items-center gap-2.5 rounded-xl border border-amber-400/60 bg-amber-950 px-4 py-2.5 text-sm font-semibold text-amber-100 shadow-lg">
-                  <AlertTriangle className="h-4 w-4 shrink-0" />
-                  <span>Arahkan wajah ke kamera dan cari cahaya terang</span>
-                </div>
-              </div>
-            )}
-
-            {/* Toast notifikasi */}
-            {pesanNotifikasi && (
-              <div
-                role="status"
-                aria-live="polite"
-                className="absolute top-3 left-0 right-0 z-30 mx-auto flex max-w-sm justify-center px-4"
-              >
-                <div className="rounded-full bg-[#18151E]/95 border border-white/15 px-4 py-1.5 text-xs font-medium text-white shadow-lg backdrop-blur-md">
+            <div className="pointer-events-none absolute inset-x-0 bottom-3 z-20 flex flex-col items-center gap-2 px-4">
+              {pesanNotifikasi && !tampilkanPetunjukWajah && (
+                <p role="status" aria-live="polite" className="max-w-sm rounded-lg bg-teks/90 px-3 py-1.5 text-center text-xs font-medium text-white">
                   {pesanNotifikasi}
-                </div>
-              </div>
-            )}
+                </p>
+              )}
+              {resolusiRendah && (
+                <p className="rounded-lg bg-permukaan/95 px-3 py-1 text-xs text-teks-redup">
+                  Resolusi hemat aktif agar kamera tetap lancar
+                </p>
+              )}
+            </div>
 
-            {/* Kartu pintasan foto terakhir yang baru diambil (FR-38 & Uji #13) */}
-            {fotoTerakhir && (
-              <div
-                onClick={(e) => e.stopPropagation()}
-                className="absolute bottom-3 right-3 z-20 flex items-center gap-2.5 rounded-[14px] bg-[#18151E]/95 p-2 shadow-xl backdrop-blur-md border border-white/15"
-              >
-                {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img
-                  src={fotoTerakhir.dataUrl}
-                  alt={fotoTerakhir.sikatriNama}
-                  className="h-11 w-11 rounded-[8px] object-cover border border-white/15"
-                />
-                <div className="flex flex-col gap-1 pr-1">
-                  <button
-                    type="button"
-                    onClick={() => unduhFotoGaleri(fotoTerakhir)}
-                    className="inline-flex items-center gap-1 text-xs font-semibold text-rose-300 hover:underline cursor-pointer"
-                  >
-                    <Download className="h-3.5 w-3.5" />
-                    <span>Unduh</span>
-                  </button>
-                  <Link
-                    href="/galeri"
-                    className="inline-flex items-center gap-1 text-[11px] font-medium text-white/70 hover:text-white"
-                  >
-                    <Images className="h-3 w-3" />
-                    <span>Buka Galeri</span>
-                  </Link>
-                </div>
+            {tampilkanPetunjukWajah && (
+              <div role="alert" data-testid="petunjuk-wajah-hilang" className="pointer-events-none absolute inset-x-0 bottom-4 z-20 flex justify-center px-4">
+                <p className="flex max-w-sm items-center gap-2 rounded-xl border border-peringatan/30 bg-peringatan-muda px-4 py-2.5 text-sm font-semibold text-peringatan">
+                  <AlertTriangle className="h-4 w-4 shrink-0" aria-hidden="true" />
+                  Arahkan wajah ke kamera dan cari cahaya terang
+                </p>
               </div>
             )}
           </div>
-          <div
-            className="flex max-h-28 shrink-0 flex-wrap items-center gap-1.5 overflow-y-auto border-t border-white/10 bg-[#15121B] px-3 py-1.5 md:max-h-none"
-          >
+
+          {/* Alat titik kelainan kulit (SIK-21, SIK-27): setiap tindakan tetap dicatat sebagai event. */}
+          <div className="flex shrink-0 items-center gap-2 overflow-x-auto border-t border-garis bg-permukaan px-3 py-2 [&>*]:shrink-0">
             <button
               type="button"
               onPointerDown={() => setTahanWajahAsli(true)}
               onPointerUp={() => setTahanWajahAsli(false)}
               onPointerLeave={() => setTahanWajahAsli(false)}
               onPointerCancel={() => setTahanWajahAsli(false)}
-                onKeyDown={(event) => {
-                  if (event.key === " " || event.key === "Enter") {
-                    event.preventDefault();
-                    setTahanWajahAsli(true);
-                  }
-                }}
-                onKeyUp={() => setTahanWajahAsli(false)}
-                onBlur={() => setTahanWajahAsli(false)}
-              className={[
-                "inline-flex min-h-[44px] items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors cursor-pointer",
-                tahanWajahAsli
-                  ? "bg-rose-600 text-white"
-                  : "bg-[#18151E]/90 border border-white/15 text-white/90 hover:bg-[#18151E]",
-              ].join(" ")}
+              onKeyDown={(event) => {
+                if (event.key === " " || event.key === "Enter") {
+                  event.preventDefault();
+                  setTahanWajahAsli(true);
+                }
+              }}
+              onKeyUp={() => setTahanWajahAsli(false)}
+              onBlur={() => setTahanWajahAsli(false)}
+              className={[tombolAlat, tahanWajahAsli ? alatAktif : alatNormal].join(" ")}
             >
-              <Eye className="h-3.5 w-3.5" aria-hidden="true" />
-              <span>
-                {tahanWajahAsli ? "Menampilkan Wajah Asli" : "Tahan: Asli"}
-              </span>
+              <Eye className="h-4 w-4" aria-hidden="true" />
+              {tahanWajahAsli ? "Wajah asli" : "Tahan: lihat asli"}
             </button>
 
             <button
@@ -1869,17 +1561,10 @@ function ArStudioInner({
               data-testid="btn-auto-scan-kulit"
               onClick={handleToggleAutoScanKulit}
               aria-pressed={autoScanKulit}
-              className={[
-                "inline-flex min-h-[44px] items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors cursor-pointer",
-                autoScanKulit
-                  ? "bg-sky-500/25 border border-sky-400/50 text-sky-200"
-                  : "bg-[#18151E]/90 border border-white/15 text-white/75 hover:bg-[#18151E]",
-              ].join(" ")}
+              className={[tombolAlat, autoScanKulit ? alatAktif : alatNormal].join(" ")}
             >
-              <ScanFace className="h-3.5 w-3.5" aria-hidden="true" />
-              <span>
-                {autoScanKulit ? "Auto-Scan Kulit: ON" : "Auto-Scan Kulit"}
-              </span>
+              <ScanFace className="h-4 w-4" aria-hidden="true" />
+              Deteksi otomatis
             </button>
 
             {autoScanKulit && (
@@ -1887,13 +1572,12 @@ function ArStudioInner({
                 type="button"
                 data-testid="btn-scan-ulang-kulit"
                 onClick={() => {
-                  tambahEventLog("SCAN_ULANG");
-                  handleScanUlangKulit(true);
+                  if (handleScanUlangKulit(true)) tambahEventLog("SCAN_ULANG");
                 }}
-                className="inline-flex min-h-[44px] items-center gap-1 rounded-lg bg-[#18151E]/90 border border-sky-400/40 px-2.5 py-1.5 text-xs font-semibold text-sky-200 hover:bg-sky-950/60 cursor-pointer"
+                className={[tombolAlat, alatNormal].join(" ")}
               >
-                <RefreshCw className="h-3 w-3" aria-hidden="true" />
-                <span>Scan Ulang</span>
+                <RefreshCw className="h-4 w-4" aria-hidden="true" />
+                Pindai ulang
               </button>
             )}
 
@@ -1902,53 +1586,45 @@ function ArStudioInner({
                 type="button"
                 onClick={() => setModeTapJerawat((p) => !p)}
                 aria-pressed={modeTapJerawat}
-                className={[
-                  "inline-flex min-h-[44px] items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors cursor-pointer",
-                  modeTapJerawat
-                    ? "bg-emerald-500 text-[#062E22]"
-                    : "bg-[#18151E]/90 border border-white/15 text-white/90 hover:bg-[#18151E]",
-                ].join(" ")}
+                className={[tombolAlat, modeTapJerawat ? alatAktif : alatNormal].join(" ")}
               >
-                <Hand className="h-3.5 w-3.5" aria-hidden="true" />
-                <span>
-                  {modeTapJerawat ? "Tap Jerawat: ON" : "Tap Jerawat"}
-                </span>
+                <Hand className="h-4 w-4" aria-hidden="true" />
+                Tandai titik
               </button>
             )}
 
             {modeTapJerawat && (tahapAktif === 0 || tahapAktif === 2) && (
               <button
                 type="button"
-                onClick={() =>
-                  setTipeTapManual((t) =>
-                    t === "kemerahan" ? "gelap" : "kemerahan"
-                  )
-                }
-                className={[
-                  "inline-flex min-h-[44px] items-center gap-1 rounded-lg px-2.5 py-1.5 text-xs font-semibold border cursor-pointer",
-                  tipeTapManual === "gelap"
-                    ? "bg-orange-500/25 border-orange-400/60 text-orange-200"
-                    : "bg-emerald-500/25 border-emerald-400/60 text-emerald-200",
-                ].join(" ")}
+                onClick={() => setTipeTapManual((t) => (t === "kemerahan" ? "gelap" : "kemerahan"))}
+                aria-label={`Jenis titik: ${tipeTapManual === "gelap" ? "area gelap" : "kemerahan"}. Ketuk untuk mengganti.`}
+                className={[tombolAlat, alatNormal].join(" ")}
               >
-                <span>
-                  {tipeTapManual === "gelap"
-                    ? "Area gelap / oranye"
-                    : "Tipe Tap: Merah/Jerawat (Hijau)"}
-                </span>
+                <span
+                  className={["h-3 w-3 rounded-full", tipeTapManual === "gelap" ? "bg-[#B4652A]" : "bg-[#2F7A52]"].join(" ")}
+                  aria-hidden="true"
+                />
+                {tipeTapManual === "gelap" ? "Area gelap" : "Kemerahan"}
               </button>
             )}
 
             {titikJerawatKustom.length > 0 && (
-              <select aria-label="Geser titik" value={geserId} className="min-h-11 max-w-40 rounded-lg bg-black text-xs text-white"
+              <select
+                aria-label="Geser titik"
+                value={geserId}
+                className="min-h-11 max-w-40 rounded-lg border border-garis bg-permukaan px-2 text-xs font-semibold text-teks cursor-pointer"
                 onChange={(e) => {
                   setGeserId(e.target.value);
                   if (e.target.value) tampilkanNotifikasi("Ketuk posisi baru pada wajah.");
-                }}>
+                }}
+              >
                 <option value="">Geser titik</option>
-                {titikJerawatKustom.map((t, i) => <option key={t.id} value={t.id}>{i + 1}. {t.label}</option>)}
+                {titikJerawatKustom.map((t, i) => (
+                  <option key={t.id} value={t.id}>{i + 1}. {t.label}</option>
+                ))}
               </select>
             )}
+
             {titikJerawatKustom.length > 0 && (
               <button
                 type="button"
@@ -1961,105 +1637,128 @@ function ArStudioInner({
                   setHasilAutoScan(null);
                   tampilkanNotifikasi("Titik kelainan kulit dihapus");
                 }}
-                className="inline-flex min-h-[44px] items-center gap-1 rounded-lg bg-[#18151E]/90 border border-rose-400/40 px-2.5 py-1.5 text-xs font-semibold text-rose-200 hover:bg-rose-950/60 cursor-pointer"
+                className={[tombolAlat, "border-garis bg-permukaan text-bahaya hover:border-bahaya"].join(" ")}
               >
-                <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
-                <span>Hapus Titik ({titikJerawatKustom.length})</span>
+                <Trash2 className="h-4 w-4" aria-hidden="true" />
+                Hapus titik ({titikJerawatKustom.length})
               </button>
             )}
           </div>
+        </main>
 
-        </div>
-
-        {/* ====================================================================
-            PANEL KONTROL TERPADU (Mobile: Bottom Sheet | Desktop: Col 1 & Col 3 via md:contents)
-           ==================================================================== */}
         <section
           aria-label="Kontrol AR Studio"
           onTouchStart={handleTouchStartSheet}
           onTouchEnd={handleTouchEndSheet}
-          className={[
-            "relative z-30 w-full rounded-t-[22px] border-t border-white/15 bg-[#18151E] shadow-[0_-8px_28px_rgba(0,0,0,0.45)] transition-all duration-200",
-            panelKecil ? "max-h-[168px]" : "max-h-[38dvh]",
-            "overflow-y-auto px-4 pt-2 pb-4 md:contents",
-          ].join(" ")}
+          className="z-30 max-h-[52dvh] shrink-0 overflow-y-auto overscroll-contain border-t border-garis bg-latar px-4 pb-4 pt-3 md:max-h-none md:border-l md:border-t-0"
         >
-          {/* Handle tarik naik/turun khusus Mobile */}
-          <div className="mb-1.5 flex flex-col items-center md:hidden">
-            <button
-              type="button"
-              onClick={() => setPanelKecil((prev) => !prev)}
-              aria-label={
-                panelKecil
-                  ? "Tampilkan semua kontrol"
-                  : "Kecilkan panel kontrol"
-              }
-              className="flex h-11 w-full items-center justify-center gap-2 rounded-lg text-xs font-semibold text-white/85 hover:bg-white/10"
-            >
-              <span>{panelKecil ? "Tampilkan kontrol" : "Kecilkan kontrol"}</span>
-            </button>
-          </div>
-
-          {/* ------------------------------------------------------------------
-              KIRI (Desktop Col 1): 8 TAHAP FILTER AR & PRESET JENIS SIKATRI
-             ------------------------------------------------------------------ */}
-          <div className="md:col-start-1 md:row-start-1 md:flex md:h-full md:flex-col md:justify-between md:border-r md:border-white/10 md:bg-[#15121A] md:p-3.5 md:overflow-y-auto">
-            <div>
-              <div className="flex items-center justify-between border-b border-white/10 pb-2">
-                <div className="flex items-center gap-1.5 text-[11px] font-bold tracking-wider uppercase text-white/75">
-                  <Layers className="h-3.5 w-3.5 text-rose-400" />
-                  <span>TAHAPAN FILTER (1/8 - 8/8)</span>
-                </div>
-                <span className="rounded bg-white/10 px-1.5 py-0.5 text-[10px] font-bold text-amber-300">
-                  {infoTahapAktif.nomor}
-                </span>
-              </div>
-
-              {/* Strip 8 Tahap (Horizontal di Mobile, Vertikal List di Desktop) */}
-              <div className="mt-2 flex gap-1.5 overflow-x-auto pb-1.5 md:flex-col md:overflow-visible">
-                {DAFTAR_TAHAP_SIKATRI.map((t) => {
-                  const aktif = tahapAktif === t.indeks;
-                  return (
-                    <button
-                      key={t.indeks}
-                      type="button"
-                      onClick={() => handlePilihTahap(t.indeks)}
-                      aria-pressed={aktif}
-                      className={[
-                        "flex min-h-11 shrink-0 items-center gap-2 rounded-xl px-2.5 py-2 text-left text-xs transition-all cursor-pointer",
-                        aktif
-                          ? "border border-rose-500 bg-rose-500/20 text-white font-bold shadow-xs"
-                          : "border border-white/10 bg-white/[0.03] text-white/75 hover:bg-white/[0.08]",
-                      ].join(" ")}
-                    >
-                      <span
-                        className="inline-flex h-5 w-8 shrink-0 items-center justify-center rounded-md text-[10px] font-extrabold text-[#121016]"
-                        style={{ backgroundColor: t.warnaAksen }}
-                      >
-                        {t.nomor}
-                      </span>
-                      <span className="whitespace-nowrap md:whitespace-normal leading-tight">
-                        {t.labelTombol}
-                      </span>
-                    </button>
-                  );
-                })}
-              </div>
+          {/* Baris rana: galeri di kiri, rana di tengah, Atur di kanan, seperti aplikasi kamera. */}
+          <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-3">
+            <div className="flex items-center gap-2">
+              {fotoTerakhir ? (
+                <>
+                  <Link
+                    href="/galeri"
+                    aria-label="Buka Galeri"
+                    className="h-12 w-12 shrink-0 overflow-hidden rounded-lg border border-garis"
+                  >
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img src={fotoTerakhir.dataUrl} alt={fotoTerakhir.sikatriNama} width={48} height={48} className="h-full w-full object-cover" />
+                  </Link>
+                  <button
+                    type="button"
+                    onClick={() => unduhFotoGaleri(fotoTerakhir)}
+                    aria-label="Unduh foto terakhir"
+                    className="flex h-11 w-11 items-center justify-center rounded-lg text-utama hover:bg-utama-muda cursor-pointer"
+                  >
+                    <Download className="h-5 w-5" aria-hidden="true" />
+                  </button>
+                </>
+              ) : (
+                <Link
+                  href="/galeri"
+                  aria-label="Buka Galeri"
+                  className="flex h-12 w-12 items-center justify-center rounded-lg border border-garis text-teks-redup hover:border-batas-kontrol"
+                >
+                  <Images className="h-5 w-5" aria-hidden="true" />
+                </Link>
+              )}
             </div>
 
-            {/* Panel Preset JENIS SIKATRI (FR-34 & Uji #9) */}
-            <div className="mt-3 md:mt-4 md:border-t md:border-white/10 md:pt-3">
-              <div className="flex items-center justify-between">
-                <p className="flex items-center gap-1.5 text-[11px] font-bold tracking-wider text-white/70 uppercase">
-                  <FolderOpen className="h-3.5 w-3.5 text-rose-400 hidden md:inline" />
-                  <span>JENIS SIKATRI</span>
-                </p>
-                <span className="text-[11px] text-rose-300 font-medium">
-                  {sikatriAktif.nama}
-                </span>
-              </div>
+            <button
+              type="button"
+              disabled={sedangAmbilFoto}
+              onClick={handleAmbilFoto}
+              aria-label="Ambil Foto"
+              className="group flex h-[72px] w-[72px] items-center justify-center rounded-full border-4 border-utama bg-permukaan transition-transform active:scale-95 disabled:cursor-not-allowed disabled:opacity-60 motion-reduce:transition-none cursor-pointer"
+            >
+              <span className="flex h-[54px] w-[54px] items-center justify-center rounded-full bg-utama text-white group-hover:bg-utama-gelap">
+                <Camera className="h-6 w-6" aria-hidden="true" />
+              </span>
+            </button>
 
-              <div className="mt-1.5 flex gap-2 overflow-x-auto pb-1 md:grid md:grid-cols-2 md:overflow-visible">
+            <div className="flex justify-end">
+              <button
+                type="button"
+                onClick={() => setPanelKecil((prev) => !prev)}
+                aria-expanded={!panelKecil}
+                aria-controls="pengaturan-ar"
+                className={[
+                  "inline-flex min-h-11 items-center gap-1.5 rounded-lg border px-3 text-sm font-semibold transition-colors cursor-pointer md:hidden",
+                  panelKecil ? alatNormal : alatAktif,
+                ].join(" ")}
+              >
+                <Sliders className="h-4 w-4" aria-hidden="true" />
+                Atur
+              </button>
+            </div>
+          </div>
+
+          {/* Delapan tahap. Nomor bergaya Playfair adalah penanda tahap yang sama dengan banner. */}
+          <div className="mt-3 -mx-4 flex gap-2 overflow-x-auto px-4 pb-1 md:mx-0 md:grid md:grid-cols-2 md:overflow-visible md:px-0">
+            {DAFTAR_TAHAP_SIKATRI.map((t) => {
+              const aktif = tahapAktif === t.indeks;
+              return (
+                <button
+                  key={t.indeks}
+                  type="button"
+                  onClick={() => handlePilihTahap(t.indeks)}
+                  aria-pressed={aktif}
+                  aria-label={t.labelTombol}
+                  className={[
+                    "flex min-h-11 shrink-0 items-center gap-2 rounded-lg border px-3 py-1.5 text-left text-xs transition-colors cursor-pointer",
+                    aktif ? "border-utama bg-utama-muda font-semibold text-teks" : "border-garis bg-permukaan text-teks hover:border-batas-kontrol",
+                  ].join(" ")}
+                >
+                  <span className={["font-judul text-base font-bold italic tabular-nums", aktif ? "text-utama" : "text-teks-redup"].join(" ")}>
+                    {t.indeks}
+                  </span>
+                  <span className="whitespace-nowrap md:whitespace-normal">{t.labelTombol.replace(/^Tahap \d+: /, "")}</span>
+                </button>
+              );
+            })}
+          </div>
+
+          <p data-testid="fps-rata-sesi" className="mt-2 text-xs tabular-nums text-teks-redup">
+            {rataFpsSesi === null
+              ? "Mengukur kelancaran kamera"
+              : `Kelancaran kamera: ${rataFpsSesi.toLocaleString("id-ID")} FPS`}
+          </p>
+
+          <div id="pengaturan-ar" className={[panelKecil ? "hidden" : "block", "md:block"].join(" ")}>
+            <div className="mt-4 border-t border-garis pt-4">
+              <p className="font-judul text-base font-bold text-teks">{infoTahapAktif.judul}</p>
+              <p className="mt-1 text-sm leading-relaxed text-teks-redup">{infoTahapAktif.deskripsiTeknis}</p>
+              {hasilAutoScan && autoScanKulit && hasilAutoScan.titik.length > 0 && (
+                <p className="mt-2 text-xs text-teks">
+                  Deteksi otomatis: {hasilAutoScan.jumlahKemerahan} titik kemerahan, {hasilAutoScan.jumlahGelap} area gelap.
+                </p>
+              )}
+            </div>
+
+            <fieldset className="mt-4">
+              <legend className={labelBagian}>Jenis sikatri</legend>
+              <div className="mt-2 flex flex-wrap gap-2">
                 {daftarSikatri.map((item, idx) => {
                   const aktif = item.id === sikatriAktif.id;
                   return (
@@ -2068,364 +1767,160 @@ function ArStudioInner({
                       type="button"
                       onClick={() => handlePilihSikatri(item, idx)}
                       aria-pressed={aktif}
-                      className={[
-                        "flex min-w-[92px] shrink-0 flex-col items-center justify-between rounded-[11px] px-2.5 py-1.5 text-center transition-all cursor-pointer",
-                        aktif
-                          ? "border-2 border-rose-500 bg-rose-500/20 text-white shadow-xs"
-                          : "border border-white/10 bg-white/[0.04] text-white/80 hover:border-white/25 hover:bg-white/[0.08]",
-                      ].join(" ")}
+                      className={[tombolAlat, aktif ? "border-utama bg-utama-muda text-teks" : alatNormal].join(" ")}
                     >
-                      <span className="line-clamp-2 text-[11px] font-semibold leading-tight">
-                        {item.nama}
-                      </span>
+                      {item.nama}
                     </button>
                   );
                 })}
               </div>
-            </div>
-          </div>
+            </fieldset>
 
-          {/* ------------------------------------------------------------------
-              KANAN (Desktop Col 3): INSPECTOR (WARNA FOUNDATION, ZONA WAJAH, SLIDER, AMBIL FOTO)
-             ------------------------------------------------------------------ */}
-          <div className="md:col-start-3 md:row-start-1 md:flex md:h-full md:flex-col md:justify-between md:border-l md:border-white/10 md:bg-[#15121A] md:p-4 md:overflow-y-auto">
-            <div>
-              <div className="hidden md:flex items-center justify-between border-b border-white/10 pb-2.5 mb-3">
-                <div className="flex items-center gap-1.5 text-xs font-bold tracking-wider uppercase text-white/75">
-                  <Sliders className="h-3.5 w-3.5 text-rose-400" />
-                  <span>Inspector Korektif</span>
-                </div>
-                <span className="rounded bg-rose-500/20 border border-rose-500/40 px-2 py-0.5 text-[10px] font-semibold text-rose-200">
-                  {infoTahapAktif.nomor}
-                </span>
+            <fieldset className="mt-4">
+              <legend className={labelBagian}>Warna foundation</legend>
+              <div className="mt-2 grid grid-cols-3 gap-2">
+                {DAFTAR_WARNA_FOUNDATION.map((w) => {
+                  const aktif = warnaFoundation === w.kode;
+                  return (
+                    <button
+                      key={w.kode}
+                      type="button"
+                      onClick={() => setWarnaFoundation(w.kode)}
+                      aria-pressed={aktif}
+                      className={[tombolAlat, "justify-center", aktif ? "border-utama bg-utama-muda text-teks" : alatNormal].join(" ")}
+                    >
+                      <span className="h-4 w-4 shrink-0 rounded-full border border-garis" style={{ backgroundColor: w.hex }} aria-hidden="true" />
+                      <span className="truncate">{w.nama.split(" ")[0]}</span>
+                    </button>
+                  );
+                })}
               </div>
+            </fieldset>
 
-              {!panelKecil && (
-                <>
-                  {/* Penjelasan singkat tahap aktif */}
-                  <div className="mt-2 md:mt-0 rounded-xl border border-white/10 bg-white/[0.03] p-2.5 text-xs text-white/80 leading-relaxed">
-                    <p className="font-bold text-white">
-                      {infoTahapAktif.judul}
-                    </p>
-                    <p className="mt-0.5 text-[11px] text-white/65">
-                      {infoTahapAktif.deskripsiTeknis}
-                    </p>
-                    {hasilAutoScan && autoScanKulit && (
-                      <div className="mt-2 flex items-center justify-between gap-2 rounded-lg bg-sky-500/15 border border-sky-400/30 px-2.5 py-1.5 text-[11px] text-sky-200">
-                        <span className="flex items-center gap-1.5 font-semibold">
-                          <ScanFace
-                            className="h-3.5 w-3.5 text-sky-300"
-                            aria-hidden="true"
-                          />
-                          <span>
-                            Deteksi: {hasilAutoScan.jumlahKemerahan} merah,{" "}
-                            {hasilAutoScan.jumlahGelap} area gelap
-                          </span>
-                        </span>
-                        <span className="font-mono text-[10px] text-sky-300/80">
-                          {hasilAutoScan.waktuScanMs}ms
-                        </span>
-                      </div>
-                    )}
-                  </div>
+            {tahapAktif === 7 && (
+              <div className="mt-4">
+                <div className="flex items-center justify-between">
+                  <label htmlFor="slider-belah" className={labelBagian}>Garis sebelum dan sesudah</label>
+                  <span className="text-xs tabular-nums text-teks-redup">{posisiSplitPersen}%</span>
+                </div>
+                <input
+                  id="slider-belah"
+                  type="range"
+                  min={15}
+                  max={85}
+                  step={1}
+                  value={posisiSplitPersen}
+                  onChange={(e) => setPosisiSplitPersen(Number(e.target.value))}
+                  aria-label="Posisi Belah Sebelum Sesudah"
+                  className="sikatri-slider w-full"
+                />
+              </div>
+            )}
 
-                  {/* Pilihan Warna Kulit Foundation (Tahap 3 ke atas) */}
-                  <div className="mt-3">
-                    <p className="text-[11px] font-bold tracking-wider text-white/70 uppercase">
-                      WARNA FOUNDATION
-                    </p>
-                    <div className="mt-1.5 grid grid-cols-3 gap-1.5">
-                      {DAFTAR_WARNA_FOUNDATION.map((w) => {
-                        const aktif = warnaFoundation === w.kode;
-                        return (
-                          <button
-                            key={w.kode}
-                            type="button"
-                            onClick={() => setWarnaFoundation(w.kode)}
-                            aria-pressed={aktif}
-                            className={[
-                              "flex items-center gap-1.5 rounded-lg px-2 py-1.5 text-[11px] font-semibold transition-all cursor-pointer",
-                              aktif
-                                ? "border-2 border-rose-400 bg-rose-500/20 text-white"
-                                : "border border-white/10 bg-white/[0.04] text-white/75 hover:bg-white/[0.08]",
-                            ].join(" ")}
-                          >
-                            <span
-                              className="h-3.5 w-3.5 shrink-0 rounded-full border border-white/40"
-                              style={{ backgroundColor: w.hex }}
-                            />
-                            <span className="truncate">
-                              {w.nama.split(" ")[0]}
-                            </span>
-                          </button>
-                        );
-                      })}
-                    </div>
-                  </div>
+            <fieldset className="mt-4">
+              <legend className="flex w-full items-center justify-between">
+                <span className={labelBagian}>Posisi di wajah</span>
+              </legend>
+              <p className="sr-only">Posisi aktif: {infoJangkarAktif.zonaStudio}</p>
+              <div className="mt-2 flex flex-wrap gap-2">
+                {DAFTAR_JANGKAR.map((item) => {
+                  const aktif = jangkar === item.kode;
+                  return (
+                    <button
+                      key={item.kode}
+                      type="button"
+                      onClick={() => handlePilihJangkar(item.kode)}
+                      aria-pressed={aktif}
+                      className={[tombolAlat, aktif ? alatAktif : alatNormal].join(" ")}
+                    >
+                      {item.label}
+                    </button>
+                  );
+                })}
+              </div>
+            </fieldset>
 
-                  {/* Slider Garis Belah Sebelum vs Sesudah (Khusus Tahap 7) */}
-                  {tahapAktif === 7 && (
-                    <div className="mt-3 rounded-xl border border-violet-400/40 bg-violet-500/10 p-2.5">
-                      <div className="flex items-center justify-between text-xs font-semibold text-violet-200">
-                        <span className="flex items-center gap-1.5">
-                          <SplitSquareHorizontal className="h-3.5 w-3.5" />
-                          <span>Garis Belah Sebelum / Sesudah</span>
-                        </span>
-                        <span className="font-mono">{posisiSplitPersen}%</span>
-                      </div>
+            <div className="mt-4 space-y-1">
+              {([
+                { id: "slider-ukuran", label: "Ukuran", min: 10, max: 60, nilai: ukuranPersen, satuan: "%", ubah: (v: number) => { setUkuranPersen(v); jadwalkanLogSlider({ ukuranPersen: v }); } },
+                { id: "slider-rotasi", label: "Rotasi", min: -90, max: 90, nilai: rotasiDerajat, satuan: "°", ubah: (v: number) => { setRotasiDerajat(v); jadwalkanLogSlider({ rotasiDerajat: v }); } },
+                { id: "slider-transparan", label: "Transparan", min: 30, max: 100, nilai: transparansiPersen, satuan: "%", ubah: (v: number) => { setTransparansiPersen(v); jadwalkanLogSlider({ transparansiPersen: v }); } },
+                { id: "slider-kehalusan-webgl", label: "Kehalusan kulit", min: 30, max: 100, nilai: kehalusanWebglPersen, satuan: "%", ubah: (v: number) => { setKehalusanWebglPersen(v); jadwalkanLogSlider({ kehalusanWebglPersen: v }); } },
+              ] as const).map((s) => (
+                <div key={s.id} className="grid grid-cols-[112px_1fr_44px] items-center gap-2">
+                  <label htmlFor={s.id} className="text-sm text-teks">{s.label}</label>
+                  <input
+                    id={s.id}
+                    type="range"
+                    min={s.min}
+                    max={s.max}
+                    step={1}
+                    value={s.nilai}
+                    onChange={(e) => s.ubah(Number(e.target.value))}
+                    className="sikatri-slider w-full"
+                  />
+                  <span className="text-right text-xs tabular-nums text-teks-redup">{s.nilai}{s.satuan}</span>
+                </div>
+              ))}
+
+              <button
+                type="button"
+                onClick={() => setBukaGeserHalus((prev) => !prev)}
+                aria-expanded={bukaGeserHalus}
+                aria-controls="geser-halus"
+                className="inline-flex min-h-11 items-center gap-1 text-sm font-semibold text-utama hover:underline cursor-pointer"
+              >
+                Geser halus
+                {bukaGeserHalus ? <ChevronUp className="h-4 w-4" aria-hidden="true" /> : <ChevronDown className="h-4 w-4" aria-hidden="true" />}
+              </button>
+              {bukaGeserHalus && (
+                <div id="geser-halus" className="space-y-1">
+                  {([
+                    { id: "slider-geser-x", label: "Geser X", nilai: geserXPersen, ubah: (v: number) => { setGeserXPersen(v); jadwalkanLogSlider({ geserXPersen: v }); } },
+                    { id: "slider-geser-y", label: "Geser Y", nilai: geserYPersen, ubah: (v: number) => { setGeserYPersen(v); jadwalkanLogSlider({ geserYPersen: v }); } },
+                  ] as const).map((s) => (
+                    <div key={s.id} className="grid grid-cols-[112px_1fr_44px] items-center gap-2">
+                      <label htmlFor={s.id} className="text-sm text-teks">{s.label}</label>
                       <input
+                        id={s.id}
                         type="range"
-                        min={15}
-                        max={85}
+                        min={-20}
+                        max={20}
                         step={1}
-                        value={posisiSplitPersen}
-                        onChange={(e) =>
-                          setPosisiSplitPersen(Number(e.target.value))
-                        }
-                        aria-label="Posisi Belah Sebelum Sesudah"
-                        className="sikatri-slider mt-2 w-full"
-                      />
-                    </div>
-                  )}
-
-                  {/* 2. POSISI DI WAJAH (7 Titik Jangkar - FR-35 & Uji #10) */}
-                  <div className="mt-3">
-                    <div className="flex items-center justify-between">
-                      <p className="text-[11px] font-bold tracking-wider text-white/70 uppercase">
-                        POSISI DI WAJAH
-                      </p>
-                      <span className="text-[11px] text-amber-300 font-medium">
-                        {infoJangkarAktif.zonaStudio}
-                      </span>
-                    </div>
-                    <div className="mt-1.5 flex flex-wrap gap-1.5">
-                      {DAFTAR_JANGKAR.map((item) => {
-                        const aktif = jangkar === item.kode;
-                        return (
-                          <button
-                            key={item.kode}
-                            type="button"
-                            onClick={() => handlePilihJangkar(item.kode)}
-                            aria-pressed={aktif}
-                            className={[
-                              "min-h-[44px] rounded-lg px-3 py-1 text-xs font-semibold transition-colors cursor-pointer",
-                              aktif
-                                ? "bg-rose-600 text-white"
-                                : "border border-white/15 bg-white/[0.04] text-white/85 hover:border-rose-400/50 hover:bg-white/[0.08]",
-                            ].join(" ")}
-                          >
-                            {item.label}
-                          </button>
-                        );
-                      })}
-                    </div>
-                  </div>
-
-                  {/* 3. SLIDER PENGATURAN (Ukuran, Rotasi, Transparan, Geser halus - FR-36 & Uji #11) */}
-                  <div className="mt-3.5 space-y-2 md:mt-4 md:border-t md:border-white/10 md:pt-3.5">
-                    {/* Ukuran Zona: 10% - 60% */}
-                    <div className="grid grid-cols-[84px_1fr_44px] items-center gap-2">
-                      <label
-                        htmlFor="slider-ukuran"
-                        className="text-xs font-semibold text-white/90"
-                      >
-                        Ukuran
-                      </label>
-                      <input
-                        id="slider-ukuran"
-                        type="range"
-                        min={10}
-                        max={60}
-                        step={1}
-                        value={ukuranPersen}
-                        onChange={(e) => {
-                          const val = Number(e.target.value);
-                          setUkuranPersen(val);
-                          jadwalkanLogSlider({ ukuranPersen: val });
-                        }}
-                        aria-label="Ukuran"
+                        value={s.nilai}
+                        onChange={(e) => s.ubah(Number(e.target.value))}
                         className="sikatri-slider w-full"
                       />
-                      <span className="text-right font-mono text-xs font-semibold text-white/75">
-                        {ukuranPersen}%
-                      </span>
+                      <span className="text-right text-xs tabular-nums text-teks-redup">{s.nilai}%</span>
                     </div>
-
-                    {/* Rotasi: -90 sampai 90 derajat */}
-                    <div className="grid grid-cols-[84px_1fr_44px] items-center gap-2">
-                      <label
-                        htmlFor="slider-rotasi"
-                        className="text-xs font-semibold text-white/90"
-                      >
-                        Rotasi
-                      </label>
-                      <input
-                        id="slider-rotasi"
-                        type="range"
-                        min={-90}
-                        max={90}
-                        step={1}
-                        value={rotasiDerajat}
-                        onChange={(e) => {
-                          const val = Number(e.target.value);
-                          setRotasiDerajat(val);
-                          jadwalkanLogSlider({ rotasiDerajat: val });
-                        }}
-                        aria-label="Rotasi"
-                        className="sikatri-slider w-full"
-                      />
-                      <span className="text-right font-mono text-xs font-semibold text-white/75">
-                        {rotasiDerajat}°
-                      </span>
-                    </div>
-
-                    {/* Transparan / Intensitas Efek: 30% sampai 100% */}
-                    <div className="grid grid-cols-[84px_1fr_44px] items-center gap-2">
-                      <label
-                        htmlFor="slider-transparan"
-                        className="text-xs font-semibold text-white/90"
-                      >
-                        Transparan
-                      </label>
-                      <input
-                        id="slider-transparan"
-                        type="range"
-                        min={30}
-                        max={100}
-                        step={1}
-                        value={transparansiPersen}
-                        onChange={(e) => {
-                          const val = Number(e.target.value);
-                          setTransparansiPersen(val);
-                          jadwalkanLogSlider({ transparansiPersen: val });
-                        }}
-                        aria-label="Transparan"
-                        className="sikatri-slider w-full"
-                      />
-                      <span className="text-right font-mono text-xs font-semibold text-white/75">
-                        {transparansiPersen}%
-                      </span>
-                    </div>
-
-                    {/* Kehalusan WebGL GPU: 30% sampai 100% */}
-                    <div className="grid grid-cols-[84px_1fr_44px] items-center gap-2">
-                      <label
-                        htmlFor="slider-kehalusan-webgl"
-                        className="text-xs font-semibold text-rose-200"
-                      >
-                        Kehalusan WebGL
-                      </label>
-                      <input
-                        id="slider-kehalusan-webgl"
-                        type="range"
-                        min={30}
-                        max={100}
-                        step={1}
-                        value={kehalusanWebglPersen}
-                        onChange={(e) => {
-                          const val = Number(e.target.value);
-                          setKehalusanWebglPersen(val);
-                          jadwalkanLogSlider({ kehalusanWebglPersen: val });
-                        }}
-                        aria-label="Kehalusan WebGL"
-                        className="sikatri-slider w-full"
-                      />
-                      <span className="text-right font-mono text-xs font-semibold text-rose-200">
-                        {kehalusanWebglPersen}%
-                      </span>
-                    </div>
-
-                    {/* Panel lipat Geser halus X dan Y (-20% sampai 20%) */}
-                    <div className="pt-0.5">
-                      <button
-                        type="button"
-                        onClick={() => setBukaGeserHalus((prev) => !prev)}
-                        aria-expanded={bukaGeserHalus}
-                        className="inline-flex items-center gap-1 text-xs font-semibold text-rose-300 hover:underline cursor-pointer"
-                      >
-                        <span>Geser halus</span>
-                        {bukaGeserHalus ? (
-                          <ChevronUp className="h-3.5 w-3.5" />
-                        ) : (
-                          <ChevronDown className="h-3.5 w-3.5" />
-                        )}
-                      </button>
-
-                      {bukaGeserHalus && (
-                        <div className="mt-2 space-y-2 rounded-[12px] bg-white/[0.04] p-2.5 border border-white/10">
-                          <div className="grid grid-cols-[84px_1fr_44px] items-center gap-2">
-                            <label
-                              htmlFor="slider-geser-x"
-                              className="text-xs font-medium text-white/85"
-                            >
-                              Geser X
-                            </label>
-                            <input
-                              id="slider-geser-x"
-                              type="range"
-                              min={-20}
-                              max={20}
-                              step={1}
-                              value={geserXPersen}
-                              onChange={(e) => {
-                                const val = Number(e.target.value);
-                                setGeserXPersen(val);
-                                jadwalkanLogSlider({ geserXPersen: val });
-                              }}
-                              aria-label="Geser X"
-                              className="sikatri-slider w-full"
-                            />
-                            <span className="text-right font-mono text-xs font-semibold text-white/75">
-                              {geserXPersen}%
-                            </span>
-                          </div>
-
-                          <div className="grid grid-cols-[84px_1fr_44px] items-center gap-2">
-                            <label
-                              htmlFor="slider-geser-y"
-                              className="text-xs font-medium text-white/85"
-                            >
-                              Geser Y
-                            </label>
-                            <input
-                              id="slider-geser-y"
-                              type="range"
-                              min={-20}
-                              max={20}
-                              step={1}
-                              value={geserYPersen}
-                              onChange={(e) => {
-                                const val = Number(e.target.value);
-                                setGeserYPersen(val);
-                                jadwalkanLogSlider({ geserYPersen: val });
-                              }}
-                              aria-label="Geser Y"
-                              className="sikatri-slider w-full"
-                            />
-                            <span className="text-right font-mono text-xs font-semibold text-white/75">
-                              {geserYPersen}%
-                            </span>
-                          </div>
-                        </div>
-                      )}
-                    </div>
-                  </div>
-                </>
+                  ))}
+                </div>
               )}
             </div>
 
-            {/* 4. TOMBOL AMBIL FOTO (FR-38 & Uji #13) */}
-            <div className="mt-3.5 md:mt-5">
-              <button
-                type="button"
-                disabled={sedangAmbilFoto}
-                onClick={handleAmbilFoto}
-                className="inline-flex min-h-[48px] w-full items-center justify-center gap-2 rounded-xl bg-utama px-5 py-3 text-base font-bold text-white hover:bg-utama-gelap active:scale-[0.99] disabled:opacity-50 transition-colors cursor-pointer"
-              >
-                <Camera className="h-5 w-5" aria-hidden="true" />
-                <span>Ambil Foto</span>
-              </button>
-            </div>
+            <fieldset className="mt-4 border-t border-garis pt-4">
+              <legend className="sr-only">Bantuan tampilan</legend>
+              <div className="flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  onClick={() => setTampilkanPanduanWajah((prev) => !prev)}
+                  aria-pressed={tampilkanPanduanWajah}
+                  className={[tombolAlat, tampilkanPanduanWajah ? alatAktif : alatNormal].join(" ")}
+                >
+                  {tampilkanPanduanWajah ? <Eye className="h-4 w-4" aria-hidden="true" /> : <EyeOff className="h-4 w-4" aria-hidden="true" />}
+                  Garis bantu zona
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setTampilkanMeshWajah((prev) => !prev)}
+                  aria-pressed={tampilkanMeshWajah}
+                  className={[tombolAlat, tampilkanMeshWajah ? alatAktif : alatNormal].join(" ")}
+                >
+                  <Grid className="h-4 w-4" aria-hidden="true" />
+                  Titik wajah
+                </button>
+              </div>
+            </fieldset>
           </div>
         </section>
       </div>
@@ -2437,11 +1932,8 @@ export function ArStudio(props: ArStudioProps) {
   return (
     <Suspense
       fallback={
-        <div
-          className="ar-studio-dark min-h-dvh bg-[#121016] text-white/75 flex items-center justify-center p-4 text-sm"
-          style={{ colorScheme: "dark" }}
-        >
-          Menyiapkan AR Studio...
+        <div role="status" className="ar-studio flex min-h-dvh items-center justify-center bg-latar p-4 text-sm text-teks-redup">
+          Menyiapkan Studio AR...
         </div>
       }
     >

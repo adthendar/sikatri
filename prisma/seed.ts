@@ -1,3 +1,4 @@
+import { JUDUL_UNIT_SKKNI, KODE_UNIT_SKKNI } from "./unit-skkni";
 /** Menyiapkan konten bawaan dan akun instruktur. --demo menambah data contoh pada database tanpa angkatan. */
 import { PrismaClient, Jangkar, JenisTes, TipeEventAR, Prisma } from "@prisma/client";
 import { SOAL_PRETEST, SOAL_POSTTEST, ANGKET_LITERASI_DIGITAL, ANGKET_EFIKASI_DIRI } from "./instrumen";
@@ -25,9 +26,8 @@ const INSTRUKTUR_NAMA = "Kharisma Hermawati, S.Pd.";
 const ANGKATAN_NAMA = "Demo Sikatri";
 const ANGKATAN_KEJURUAN = "Tata Kecantikan";
 const ANGKATAN_LOKASI = "UPT BLK Jember";
-const ANGKATAN_KODE_UNIT = "S.96KEC01.081.2";
-const ANGKATAN_JUDUL_UNIT =
-  "Merias Wajah Sikatri";
+const ANGKATAN_KODE_UNIT = KODE_UNIT_SKKNI;
+const ANGKATAN_JUDUL_UNIT = JUDUL_UNIT_SKKNI;
 
 // ============================================================
 // 1. KONTEN 3 MODUL MATERI INTERAKTIF (RIAS WAJAH SIKATRI KOREKTIF)
@@ -105,7 +105,7 @@ const MODUL_MATERI: Array<{
         {
           id: "m1-q1",
           tanya:
-            "Apakah tujuan utama dari Rias Wajah Sikatri dalam kompetensi Tata Kecantikan?",
+            "Apakah tujuan utama dari Merias Wajah Sikatri dalam kompetensi Tata Kecantikan?",
           opsi: [
             "Membuat efek luka berdarah untuk film horor",
             "Menyamarkan kelainan warna dan tekstur kulit wajah secara korektif agar tampak halus dan merata",
@@ -868,12 +868,12 @@ async function main() {
   }
   if (fixtureMode) await pastikanBelumAdaAngkatan(prisma);
 
-  console.log("Memulai seeding data Rias Wajah Sikatri (Korektif 8 Tahap)...");
+  console.log("Memulai seeding data Merias Wajah Sikatri (Korektif 8 Tahap)...");
 
   const instruktur = contentOnly ? null : await siapkanInstruktur();
   if (instruktur) console.log(`[DB] Instruktur siap: ${instruktur.nama}`);
 
-  // 4. Upsert 4 Preset Korektif Rias Wajah Sikatri
+  // 4. Upsert 4 Preset Korektif Merias Wajah Sikatri
   const daftarPreset: Array<{
     slug: string;
     nama: string;
@@ -954,7 +954,7 @@ async function main() {
       : await prisma.materi.create({ data: { urutan: m.urutan, ...dataPayload } });
     materiRecords.push({ id: rec.id, urutan: rec.urutan });
   }
-  console.log("[DB] 3 modul materi Rias Wajah Sikatri Korektif siap.");
+  console.log("[DB] 3 modul materi Merias Wajah Sikatri Korektif siap.");
 
   // 6. Upsert 8 Langkah Praktik (Tahap 0 sampai Tahap 7)
   const langkahRecords: Array<{ id: string; urutan: number }> = [];
@@ -988,7 +988,7 @@ async function main() {
   }> = [
     {
       jenis: JenisTes.PRETEST,
-      judul: "Pretest Kompetensi Rias Wajah Sikatri (Korektif)",
+      judul: "Pretest Kompetensi Merias Wajah Sikatri (Korektif)",
       deskripsi:
         "Evaluasi pemahaman awal peserta mengenai analisis 5 kelainan kulit, primer, teori warna korektor hijau dan oranye, foundation, shading, highlight, dan bedak matte.",
       durasiMenit: 15,
@@ -997,7 +997,7 @@ async function main() {
     },
     {
       jenis: JenisTes.POSTTEST,
-      judul: "Posttest Evaluasi Kompetensi Rias Wajah Sikatri",
+      judul: "Posttest Evaluasi Kompetensi Merias Wajah Sikatri",
       deskripsi:
         "Evaluasi pencapaian kompetensi akhir berbasis studi kasus praktik rias korektif 8 tahap setelah mempelajari modul dan simulasi AR Studio.",
       durasiMenit: 15,

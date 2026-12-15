@@ -27,9 +27,30 @@ const eventItemSchema = z.object({
   return true;
 });
 
+// Event yang tidak valid dibuang satu per satu agar tidak menahan seluruh batch.
+const daftarEventSchema = z.array(z.unknown()).max(100).transform((daftar) =>
+  daftar.flatMap((ev) => {
+    const hasil = eventItemSchema.safeParse(ev);
+    return hasil.success ? [hasil.data] : [];
+  })
+);
+
+const BATAS_MASA_LALU_MS = 30 * 24 * 60 * 60 * 1000;
+const TOLERANSI_JAM_MS = 60 * 1000;
+
+/** Waktu dari perangkat dipakai bila wajar: tidak di masa depan dan tidak lebih dari 30 hari lalu. */
+function waktuPerangkat(waktu: string | undefined, now: Date): Date {
+  if (!waktu) return now;
+  const tanggal = new Date(waktu);
+  const selisih = +now - +tanggal;
+  if (Number.isNaN(+tanggal) || selisih > BATAS_MASA_LALU_MS) return now;
+  return selisih < -TOLERANSI_JAM_MS ? now : new Date(Math.min(+tanggal, +now));
+}
+
 const mulaiSchema = z.object({
   action: z.literal("mulai"),
   idLokal: z.uuid().optional(),
+  mulaiAt: z.string().datetime().optional(),
   perangkat: z.string().trim().max(255).optional(),
   sikatriId: z.string().nullable().optional(),
   jangkar: z.nativeEnum(Jangkar).nullable().optional(),
@@ -38,7 +59,7 @@ const mulaiSchema = z.object({
 const batchEventSchema = z.object({
   action: z.literal("event"),
   sesiId: z.string().uuid(),
-  events: z.array(eventItemSchema).max(100),
+  events: daftarEventSchema,
 });
 
 const selesaiSchema = z.object({
@@ -48,7 +69,7 @@ const selesaiSchema = z.object({
   rataFps: z.number().min(0).max(240).nullable().optional(),
   jumlahFoto: z.number().int().min(0).max(1000).optional(),
   perangkat: z.string().trim().max(255).optional(),
-  events: z.array(eventItemSchema).max(100).optional(),
+  events: daftarEventSchema.optional(),
 });
 
 const postUnionSchema = z.discriminatedUnion("action", [
@@ -103,14 +124,15 @@ async function finishSesi(
       id: input.sesiId,
       pesertaId,
     },
-    select: { id: true, jumlahFoto: true, perangkat: true },
+    select: { id: true, jumlahFoto: true, perangkat: true, mulaiAt: true },
   });
 
   if (!sesi) {
     return NextResponse.json({ error: "Sesi AR tidak ditemukan." }, { status: 404 });
   }
 
-  const now = new Date();
+  // Sesi yang disinkronkan belakangan ditutup pada waktu sebenarnya, bukan waktu sinkronisasi.
+  const now = new Date(Math.min(Date.now(), +sesi.mulaiAt + input.durasiDetik * 1000));
   const rawEvents = input.events ?? [];
   const validIds = await resolveValidSikatriIds(
     rawEvents.map((ev) => ev.sikatriId)
@@ -119,7 +141,7 @@ async function finishSesi(
   const extraEvents = rawEvents.map((ev) => ({
     sesiId: sesi.id,
     idLokal: ev.idLokal,
-    waktu: ev.waktu ? new Date(ev.waktu) : now,
+    waktu: waktuPerangkat(ev.waktu, now),
     tipe: ev.tipe,
     sikatriId: sanitizeSikatriId(ev.sikatriId, validIds),
     jangkar: ev.jangkar ?? null,
@@ -191,7 +213,7 @@ export async function POST(request: Request) {
     const data = parsed.data;
 
     if (data.action === "mulai") {
-      const now = new Date();
+      const now = waktuPerangkat(data.mulaiAt, new Date());
       const validIds = await resolveValidSikatriIds([data.sikatriId]);
       const safeSikatriId = sanitizeSikatriId(data.sikatriId, validIds);
 
@@ -253,7 +275,7 @@ export async function POST(request: Request) {
           const events = data.events.map((ev) => ({
             sesiId: sesi.id,
             idLokal: ev.idLokal,
-            waktu: ev.waktu ? new Date(ev.waktu) : now,
+            waktu: waktuPerangkat(ev.waktu, now),
             tipe: ev.tipe,
             sikatriId: sanitizeSikatriId(ev.sikatriId, validIds),
             jangkar: ev.jangkar ?? null,

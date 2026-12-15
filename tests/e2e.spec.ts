@@ -231,15 +231,15 @@ test("kelas dari pembuatan akun sampai rapor, rubrik dan CSV penelitian", async 
   await page.getByTestId("btn-auto-scan-kulit").click();
   await expect(page.getByText(/Deteksi otomatis belum menemukan/)).toBeVisible();
   await page.getByTestId("btn-scan-ulang-kulit").click();
-  await page.getByRole("button", { name: "Tap Jerawat" }).click();
+  await page.getByRole("button", { name: "Tandai titik" }).click();
   await page.getByTestId("ar-camera-viewport").tap();
   await page.getByLabel("Geser titik").selectOption({ index: 1 });
   const kamera = page.getByTestId("ar-camera-viewport");
   const bidang = await kamera.boundingBox();
   expect(bidang?.height).toBeGreaterThan(44);
   await kamera.tap({ position: { x: bidang!.width * 0.4, y: bidang!.height * 0.45 } });
-  await page.getByRole("button", { name: "Hapus Titik (1)" }).click();
-  await page.getByRole("button", { name: "Tap Jerawat: ON" }).click();
+  await page.getByRole("button", { name: "Hapus titik (1)" }).click();
+  await page.getByRole("button", { name: "Tandai titik", pressed: true }).click();
   for (let nomor = 1; nomor <= 8; nomor++) {
     await expect(page.getByTestId("nomor-tahap-sikatri")).toHaveText(nomor + "/8");
     await page.getByTestId("ar-camera-viewport").tap();
@@ -1110,7 +1110,7 @@ test("modul tambahan memakai contoh yang dipilih instruktur", async ({ page, bro
   const gambar = page.getByRole("img", { name: "Contoh pilihan instruktur" });
   await expect(gambar).toBeVisible();
   await expect.poll(() => gambar.evaluate((el) => el instanceof HTMLImageElement ? el.naturalWidth : 0)).toBeGreaterThan(0);
-  await expect(page.getByRole("heading", { name: "Coba Filter Hasil Jadi (Beauty Preview)" })).toHaveCount(0);
+  await expect(page.getByRole("heading", { name: "Lihat hasil jadi di wajahmu" })).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Tandai Modul Selesai" })).toBeVisible();
   await pengajar.close();
 });
@@ -1272,7 +1272,7 @@ test("warna tema punya kontras terbaca dan fokus Studio AR terlihat", async ({ p
   await bukaAr(page);
   const fps = page.getByTestId("fps-rata-sesi");
   await expect(fps).toBeVisible();
-  await expect(fps).toHaveText(/Rata-rata [0-9]+(?:[.,][0-9]+)? FPS/);
+  await expect(fps).toHaveText(/Kelancaran kamera: [0-9]+(?:[.,][0-9]+)? FPS/);
   await expect(fps).toBeInViewport();
   const maju = page.getByRole("button", { name: "Tahap berikutnya" });
   await page.keyboard.press("Tab");
@@ -1292,7 +1292,7 @@ test("warna tema punya kontras terbaca dan fokus Studio AR terlihat", async ({ p
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBeTruthy();
   const penutupan = page.waitForResponse((res) =>
     new URL(res.url()).pathname === "/api/ar/sesi" && res.request().method() === "PATCH");
-  await page.locator(".ar-studio-dark header").getByRole("button", { name: "Kembali" }).click();
+  await page.locator(".ar-studio header").getByRole("button", { name: "Kembali" }).click();
   const hasil = await penutupan;
   expect(hasil.ok()).toBeTruthy();
   expect(hasil.request().postDataJSON().rataFps).toBeGreaterThan(0);
@@ -1308,10 +1308,10 @@ test("warna tema punya kontras terbaca dan fokus Studio AR terlihat", async ({ p
     new URL(res.url()).pathname === "/api/ar/sesi" && res.request().method() === "POST");
   await page.getByRole("button", { name: "Buka Kamera" }).click();
   expect((await pembukaanSingkat).ok()).toBeTruthy();
-  await expect(fps).toHaveText("Mengukur FPS");
+  await expect(fps).toHaveText("Mengukur kelancaran kamera");
   const penutupanSingkat = page.waitForResponse((res) =>
     new URL(res.url()).pathname === "/api/ar/sesi" && res.request().method() === "PATCH");
-  await page.locator(".ar-studio-dark header").getByRole("button", { name: "Kembali" }).click();
+  await page.locator(".ar-studio header").getByRole("button", { name: "Kembali" }).click();
   const hasilSingkat = await penutupanSingkat;
   expect(hasilSingkat.ok()).toBeTruthy();
   expect(hasilSingkat.request().postDataJSON().rataFps).toBeNull();
@@ -1346,7 +1346,7 @@ test("sesi AR langsung tercatat ketika peserta kembali sebelum respons pembukaan
   try {
     await bukaAr(page);
     await expect.poll(() => pembukaanTercatat).toBe(true);
-    await page.locator(".ar-studio-dark header").getByRole("button", { name: "Kembali" }).click();
+    await page.locator(".ar-studio header").getByRole("button", { name: "Kembali" }).click();
     await page.waitForURL(/\/beranda$/);
   } finally {
     lepas();
@@ -1404,8 +1404,10 @@ test("ringkasan membuka jadwal aktif dan ekspor mengikuti angkatan yang dipilih"
   expect(akhir.ringkasanKelas).toMatchObject({
     pesertaSelesaiPosttest: 2, rataPosttest: 50, rataGain: -100,
   });
+  // Akurasi kompetensi dihitung per butir. Dengan Form A/B (SIK-29) peserta kedua menjawab
+  // posttest Form A (2 butir Korektor benar) dan peserta pertama Form B (1 butir salah): 2/3 = 67%.
   expect(akhir.kompetensiDiagnostik).toEqual(expect.arrayContaining([
-    expect.objectContaining({ kompetensi: "Korektor", pretestAkurasi: 100, posttestAkurasi: 50, deltaGain: -100, jumlahPasangan: 1 }),
+    expect.objectContaining({ kompetensi: "Korektor", pretestAkurasi: 100, posttestAkurasi: 67, deltaGain: -100, jumlahPasangan: 1 }),
   ]));
 
   await page.goto("/instruktur");

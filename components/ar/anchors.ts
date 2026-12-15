@@ -1,4 +1,4 @@
-// Pemetaan 478 titik MediaPipe Face Mesh untuk Filter AR Rias Wajah Sikatri (Korektif 8 Tahap)
+// Pemetaan 478 titik MediaPipe Face Mesh untuk Filter AR Merias Wajah Sikatri (Korektif 8 Tahap)
 // Sesuai kurikulum Tata Kecantikan UPT BLK Jember (Kharisma Hermawati, S.Pd.)
 // dan terkalibrasi dengan referensi rias wajah profesional:
 // MECCA, Maybelline, Bobbi Brown, Charlotte Tilbury, Female Daily, dan IPSY.
@@ -75,7 +75,7 @@ export interface InfoJangkar {
 }
 
 /**
- * 8 Tahap Filter AR Rias Wajah Sikatri (Korektif Kelainan Kulit Wajah)
+ * 8 Tahap Filter AR Merias Wajah Sikatri (Korektif Kelainan Kulit Wajah)
  * Ketuk layar kamera untuk maju dari Tahap 0 (1/8) hingga Tahap 7 (8/8).
  */
 export const DAFTAR_TAHAP_SIKATRI: InfoTahapSikatri[] = [

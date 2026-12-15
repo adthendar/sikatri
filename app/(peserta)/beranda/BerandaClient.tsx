@@ -1,5 +1,6 @@
 "use client";
 
+import { JUDUL_UNIT_SKKNI, KODE_UNIT_SKKNI } from "@/lib/unit-skkni";
 import { KunciBelajar, tautanTerkunci } from "@/components/ui/CakupanPeserta";
 import { useContext } from "react";
 
@@ -73,8 +74,8 @@ interface KontenResponse {
 export function BerandaClient({
   materiTersedia: materiTersediaAwal,
   totalLangkah,
-  kodeUnit: initialKodeUnit = "S.96KEC01.081.2",
-  judulUnit: initialJudulUnit = "Merias Wajah Sikatri",
+  kodeUnit: initialKodeUnit = KODE_UNIT_SKKNI,
+  judulUnit: initialJudulUnit = JUDUL_UNIT_SKKNI,
   namaPanggilanAwal,
 }: BerandaClientProps) {
   const pesertaId = usePesertaId();
@@ -310,11 +311,8 @@ export function BerandaClient({
                   Unit SKKNI {kodeUnit} · UPT BLK Jember
                 </p>
                 <h1 className="mt-1 font-judul text-3xl font-bold leading-tight sm:text-4xl">
-                  Rias Wajah Sikatri
-                </h1>
-                <p className="mt-1 text-xs sm:text-sm text-white/85 max-w-xl">
                   {judulUnit}
-                </p>
+                </h1>
               </div>
 
               <div className="pt-1 max-w-lg">

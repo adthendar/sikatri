@@ -1,3 +1,4 @@
+import { JUDUL_UNIT_SKKNI, KODE_UNIT_SKKNI } from "@/lib/unit-skkni";
 import { randomInt } from "node:crypto";
 import type { Prisma } from "@prisma/client";
 import { NextResponse } from "next/server";
@@ -16,13 +17,13 @@ const buatAngkatanSchema = z.object({
   nama: z.string().trim().min(2, "Nama angkatan minimal 2 karakter").max(120),
   kejuruan: z.string().trim().min(2).max(100).default("Tata Kecantikan"),
   lokasi: z.string().trim().min(2).max(100).default("UPT BLK Jember"),
-  kodeUnit: z.string().trim().min(2).max(50).default("S.96KEC01.081.2"),
+  kodeUnit: z.string().trim().min(2).max(50).default(KODE_UNIT_SKKNI),
   judulUnit: z
     .string()
     .trim()
     .min(2)
     .max(200)
-    .default("Merias Wajah Sikatri"),
+    .default(JUDUL_UNIT_SKKNI),
   tanggalMulai: z.string().optional().nullable(),
   tanggalSelesai: z.string().optional().nullable(),
   jumlahPeserta: z.number().int().min(1).max(50).default(16),

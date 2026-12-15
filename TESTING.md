@@ -1,5 +1,7 @@
 # Pengujian Sikatri AR Lab
 
+> Catatan: bagian-bagian di bawah yang menyebut PostgreSQL 16, Supabase atau Auth tiruan adalah riwayat verifikasi sebelum pindah ke MySQL (Desember 2026). Langkah uji yang berlaku ada di bagian **Menjalankan uji unit dan integrasi**.
+
 ## Verifikasi kesiapan database pada Docker
 
 Pada image standalone, halaman Masuk merespons HTTP 200 saat database uji masih memakai skema awal. Endpoint /api/kesehatan mengembalikan HTTP 503 dan Docker menandai kontainer unhealthy. Setelah skrip pembaruan skema dan SQL aturan akses diterapkan bersama, endpoint mengembalikan HTTP 200 dan kontainer yang sama berubah menjadi healthy. Pemeriksaan juga lulus saat port internal diubah ke 3030. Endpoint memakai respons tanpa cache.
@@ -226,10 +228,10 @@ npx prisma db seed -- --content-only
 npx tsx tests/e2e-fixture.ts seed
 ```
 
-Di terminal yang memuat variabel uji di atas, jalankan build dan server lokal.
+Di terminal yang memuat variabel uji di atas, jalankan build dan server lokal. Build uji wajib memakai `NEXT_PUBLIC_SIKATRI_MODE_UJI=1` agar kamera sintetis Playwright dikenali. Nilai ini ditanam saat build, jadi jangan dipakai untuk build produksi: tanpa flag ini, produksi tidak pernah memakai wajah sintetis (SIK-21).
 
 ```bash
-npm run build
+NEXT_PUBLIC_SIKATRI_MODE_UJI=1 npm run build
 cp -a public .next/standalone/
 cp -a .next/static .next/standalone/.next/
 HOSTNAME=127.0.0.1 PORT=3107 node .next/standalone/server.js
@@ -247,7 +249,8 @@ node --import tsx --test tests/*.unit.ts
 SIKATRI_TEST_BASE_URL=http://127.0.0.1:3107 node --import tsx --test --test-concurrency=1 \
   tests/akses-instruktur.integration.ts tests/instrumen.integration.ts \
   tests/koreksi-nilai.integration.ts tests/penilaian-praktik.integration.ts \
-  tests/persetujuan.integration.ts tests/progres.integration.ts
+  tests/persetujuan.integration.ts tests/progres.integration.ts \
+  tests/form-peserta.integration.ts
 ```
 
 Untuk menguji seed dan editor, jalankan tesnya masing-masing pada skema kosong karena kedua pengujian membuat data sendiri. Editor memasukkan satu bank soal dan akan berbenturan dengan bank soal dari seed konten.

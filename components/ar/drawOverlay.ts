@@ -1,4 +1,4 @@
-// Engine Render Filter AR Rias Wajah Sikatri (Korektif 8 Tahap: Tahap 0 s.d. Tahap 7 + Live Beauty Filter Materi)
+// Engine Render Filter AR Merias Wajah Sikatri (Korektif 8 Tahap: Tahap 0 s.d. Tahap 7 + Live Beauty Filter Materi)
 // Menggunakan 478 titik MediaPipe Face Mesh + Full GPU WebGL Bilateral Skin Smoothing + Airbrushed Gaussian Blend Modes
 // Sesuai kurikulum Tata Kecantikan UPT BLK Jember (Kharisma Hermawati, S.Pd.)
 // dan terkalibrasi dengan standar makeup profesional (MECCA, Maybelline, Bobbi Brown, Charlotte Tilbury, Female Daily, IPSY).
@@ -31,6 +31,8 @@ export interface PengaturanOverlayAR {
   warnaFoundation?: KodeWarnaFoundation; // "ivory" | "natural" | "sawo"
   posisiSplitPersen?: number; // 15..85 (default 50 untuk Tahap 7 Sebelum vs Sesudah)
   titikJerawatKustom?: TitikJerawatKustom[];
+  /** false saat Auto-Scan aktif: hanya titik dari piksel nyata atau titik manual yang digambar. */
+  simulasiKelainan?: boolean;
   tahanWajahAsli?: boolean; // Tombol tahan untuk membandingkan wajah sebelum koreksi
   ukuranPersen: number; // 10 sampai 60 (skala ukuran zona / kuas)
   rotasiDerajat: number; // -90 sampai 90 derajat
@@ -379,6 +381,20 @@ function kompositLapisanAirbrush(opsi: {
   ctxTarget.restore();
 }
 
+function lebarTeksLabel(ctx: CanvasRenderingContext2D, teks: string) {
+  return ctx.measureText?.(teks)?.width ?? teks.length * 6.5;
+}
+
+/** Bagian kanvas yang benar-benar tampil di layar (kanvas foto dan uji tidak terpotong). */
+function bidangKanvasTerlihat(ctx: CanvasRenderingContext2D, lebar?: number, tinggi?: number) {
+  const kanvas = ctx.canvas as HTMLCanvasElement | undefined;
+  const w = lebar ?? kanvas?.width ?? 640;
+  const h = tinggi ?? kanvas?.height ?? 480;
+  const tampilW = kanvas && "clientWidth" in kanvas ? kanvas.clientWidth : 0;
+  const tampilH = kanvas && "clientHeight" in kanvas ? kanvas.clientHeight : 0;
+  return bidangPratinjauKamera(w, h, tampilW, tampilH);
+}
+
 /**
  * Menggambar lencana callout (label kotak + garis penunjuk + mata panah)
  */
@@ -398,7 +414,6 @@ function gambarCalloutStudio(opsi: {
     ctx,
     dariX,
     dariY,
-    keX,
     keY,
     teks,
     warnaLatar,
@@ -408,11 +423,21 @@ function gambarCalloutStudio(opsi: {
   } = opsi;
 
   ctx.save();
-  ctx.font = `700 10.5px "Plus Jakarta Sans", system-ui, sans-serif`;
+  ctx.font = `600 11px "Plus Jakarta Sans", system-ui, sans-serif`;
   const lebarTeks = ctx.measureText(teks).width;
   const padX = 8;
   const tinggiBox = 20;
   const lebarBox = lebarTeks + padX * 2;
+
+  // Di HP kamera dipotong (object-cover); label digeser ke dalam bagian kanvas yang terlihat.
+  const terlihat = bidangKanvasTerlihat(ctx);
+  const tepi = 6;
+  const boxXAwal = rataKanan ? opsi.keX - lebarBox : opsi.keX;
+  const boxX = Math.max(
+    terlihat.x + tepi,
+    Math.min(boxXAwal, terlihat.x + terlihat.lebar - lebarBox - tepi)
+  );
+  const keX = rataKanan ? boxX + lebarBox : boxX;
   const sikuX = rataKanan ? keX + 10 : keX - 10;
 
   ctx.strokeStyle = warnaGaris;
@@ -440,7 +465,6 @@ function gambarCalloutStudio(opsi: {
   ctx.closePath();
   ctx.fill();
 
-  const boxX = rataKanan ? keX - lebarBox : keX;
   const boxY = keY - tinggiBox / 2;
 
   ctx.fillStyle = warnaLatar;
@@ -657,6 +681,7 @@ interface KonteksRenderTahap {
   titikJerawatKustom: TitikJerawatKustom[];
   tampilkanSiluetSintetis: boolean;
   simulasikanKelainanKulit: boolean;
+  izinkanTitikBawaan: boolean;
 }
 
 function gambarLapisanKelainanKulit(
@@ -971,7 +996,7 @@ function gambarLapisanKorektor(
   oCtx.restore();
 
   const pakaiBawaanPenuh =
-    simulasikanKelainanKulit || titikJerawatKustom.length === 0;
+    simulasikanKelainanKulit || (titikJerawatKustom.length === 0 && k.izinkanTitikBawaan);
 
   if (pakaiBawaanPenuh) {
     // C. KOREKTOR ORANYE / PEACH pada Flek tulang pipi bawaan
@@ -1688,7 +1713,7 @@ function gambarGarisPanduanTahap(opsi: {
         ? Math.max(118, pPipiKiri.x - offsetCallout * 0.55)
         : Math.min(lebarCanvas - 118, pPipiKiri.x + offsetCallout * 0.55),
       keY: pPipiKiri.y + 8,
-      teks: "JERAWAT & BEKAS",
+      teks: "Jerawat & bekas",
       warnaLatar: "rgba(254, 205, 211, 0.92)",
       warnaGaris: "#FB7185",
       warnaTeks: "#881337",
@@ -1703,7 +1728,7 @@ function gambarGarisPanduanTahap(opsi: {
         ? Math.max(125, pMataBawahKanan.x - offsetCallout * 0.55)
         : Math.min(lebarCanvas - 125, pMataBawahKanan.x + offsetCallout * 0.55),
       keY: pMataBawahKanan.y - 6,
-      teks: "DARK CIRCLE & FLEK",
+      teks: "Lingkar gelap & flek",
       warnaLatar: "rgba(254, 243, 199, 0.92)",
       warnaGaris: "#F59E0B",
       warnaTeks: "#78350F",
@@ -1743,7 +1768,7 @@ function gambarGarisPanduanTahap(opsi: {
         ? Math.max(122, pPipiKiri.x - offsetCallout * 0.55)
         : Math.min(lebarCanvas - 122, pPipiKiri.x + offsetCallout * 0.55),
       keY: pPipiKiri.y,
-      teks: "PRIMER • HALUSKAN PORI",
+      teks: "Primer: haluskan pori",
       warnaLatar: "rgba(224, 242, 254, 0.92)",
       warnaGaris: "#38BDF8",
       warnaTeks: "#0C4A6E",
@@ -1816,7 +1841,7 @@ function gambarGarisPanduanTahap(opsi: {
         ? Math.max(128, pPipiKiri.x - offsetCallout * 0.55)
         : Math.min(lebarCanvas - 128, pPipiKiri.x + offsetCallout * 0.55),
       keY: pPipiKiri.y + 12,
-      teks: "HIJAU • NETRALKAN MERAH",
+      teks: "Hijau: netralkan merah",
       warnaLatar: "rgba(167, 243, 208, 0.92)",
       warnaGaris: "#34D399",
       warnaTeks: "#064E3B",
@@ -1831,7 +1856,7 @@ function gambarGarisPanduanTahap(opsi: {
         ? Math.max(128, pMataBawahKanan.x - offsetCallout * 0.55)
         : Math.min(lebarCanvas - 128, pMataBawahKanan.x + offsetCallout * 0.55),
       keY: pMataBawahKanan.y - 8,
-      teks: "ORANYE • AREA GELAP",
+      teks: "Oranye: area gelap",
       warnaLatar: "rgba(255, 237, 213, 0.92)",
       warnaGaris: "#FB923C",
       warnaTeks: "#7C2D12",
@@ -1863,7 +1888,7 @@ function gambarGarisPanduanTahap(opsi: {
         ? Math.max(132, pPipiKanan.x - offsetCallout * 0.52)
         : Math.min(lebarCanvas - 132, pPipiKanan.x + offsetCallout * 0.52),
       keY: pPipiKanan.y,
-      teks: "FOUNDATION • WEBGL SMOOTH",
+      teks: "Foundation: ratakan",
       warnaLatar: "rgba(254, 243, 199, 0.92)",
       warnaGaris: "#FBBF24",
       warnaTeks: "#78350F",
@@ -1946,7 +1971,7 @@ function gambarGarisPanduanTahap(opsi: {
       dariY: pDagu.y,
       keX: Math.min(lebarCanvas - 135, pDagu.x + offsetCallout * 0.55),
       keY: Math.min(tinggiCanvas - 36, pDagu.y + 10),
-      teks: "SHADING • DAHI, HIDUNG, RAHANG, PIPI",
+      teks: "Shading: dahi, hidung, rahang, pipi",
       warnaLatar: "rgba(217, 119, 6, 0.92)",
       warnaGaris: "#F59E0B",
       warnaTeks: "#FFFBEB",
@@ -2003,8 +2028,8 @@ function gambarGarisPanduanTahap(opsi: {
       keY: Math.max(58, pDahi.y - 8),
       teks:
         tahap === 5
-          ? "HIGHLIGHT • DAHI & HIDUNG"
-          : "KUNCI BEDAK • VELVET MATTE",
+          ? "Highlight: dahi & hidung"
+          : "Kunci bedak: matte halus",
       warnaLatar: "rgba(254, 240, 138, 0.92)",
       warnaGaris: "#FACC15",
       warnaTeks: "#422006",
@@ -2019,7 +2044,7 @@ function gambarGarisPanduanTahap(opsi: {
         ? Math.max(125, pMataBawahKiri.x - offsetCallout * 0.55)
         : Math.min(lebarCanvas - 125, pMataBawahKiri.x + offsetCallout * 0.55),
       keY: pMataBawahKiri.y + 18,
-      teks: "HIGHLIGHT • BAWAH MATA",
+      teks: "Highlight: bawah mata",
       warnaLatar: "rgba(254, 240, 138, 0.92)",
       warnaGaris: "#FACC15",
       warnaTeks: "#422006",
@@ -2061,8 +2086,8 @@ function gambarPembagiSplitScreen(opsi: {
     lebarCanvas,
     tinggiCanvas,
     splitX,
-    labelKiri = "SEBELUM (Tahap 0)",
-    labelKanan = "SESUDAH (Tahap 6)",
+    labelKiri = "Sebelum",
+    labelKanan = "Sesudah",
   } = opsi;
   ctx.save();
 
@@ -2090,42 +2115,35 @@ function gambarPembagiSplitScreen(opsi: {
   ctx.textBaseline = "middle";
   ctx.fillText("◀▶", splitX, midY);
 
-  // Label SEBELUM (kiri) & SESUDAH (kanan)
-  ctx.font = `700 11px "Plus Jakarta Sans", system-ui, sans-serif`;
-  const yLabel = Math.max(16, Math.min(64, tinggiCanvas * 0.12));
-
-  if (splitX > 110) {
-    ctx.fillStyle = "rgba(136, 19, 55, 0.88)";
-    ctx.strokeStyle = "#FB7185";
-    ctx.lineWidth = 1.25;
+  // Label Sebelum (kiri) & Sesudah (kanan), di dalam bagian kanvas yang terlihat di HP.
+  ctx.font = `600 11px "Plus Jakarta Sans", system-ui, sans-serif`;
+  const terlihat = bidangKanvasTerlihat(ctx, lebarCanvas, tinggiCanvas);
+  const yLabel = terlihat.y + Math.max(12, Math.min(48, terlihat.tinggi * 0.06));
+  const gambarLabel = (teks: string, x: number) => {
+    const lebar = lebarTeksLabel(ctx, teks) + 20;
+    const kiri = Math.min(Math.max(x, terlihat.x + 8), terlihat.x + terlihat.lebar - lebar - 8);
+    ctx.fillStyle = "rgba(255, 255, 255, 0.92)";
     ctx.beginPath();
-    ctx.roundRect(14, yLabel, 118, 24, 8);
+    ctx.roundRect(kiri, yLabel, lebar, 24, 12);
     ctx.fill();
-    ctx.stroke();
-    ctx.fillStyle = "#FFE4E6";
-    ctx.textAlign = "center";
-    ctx.fillText(labelKiri, 73, yLabel + 12.5);
-  }
+    ctx.fillStyle = "#2C2027";
+    ctx.textAlign = "left";
+    ctx.textBaseline = "middle";
+    ctx.fillText(teks, kiri + 10, yLabel + 12.5);
+    return lebar;
+  };
 
-  if (lebarCanvas - splitX > 110) {
-    const bx = lebarCanvas - 132;
-    ctx.fillStyle = "rgba(6, 78, 59, 0.88)";
-    ctx.strokeStyle = "#34D399";
-    ctx.lineWidth = 1.25;
-    ctx.beginPath();
-    ctx.roundRect(bx, yLabel, 118, 24, 8);
-    ctx.fill();
-    ctx.stroke();
-    ctx.fillStyle = "#D1FAE5";
-    ctx.textAlign = "center";
-    ctx.fillText(labelKanan, bx + 59, yLabel + 12.5);
+  if (splitX - terlihat.x > 110) gambarLabel(labelKiri, terlihat.x + 8);
+  if (terlihat.x + terlihat.lebar - splitX > 110) {
+    const lebar = lebarTeksLabel(ctx, labelKanan) + 20;
+    gambarLabel(labelKanan, terlihat.x + terlihat.lebar - lebar - 8);
   }
 
   ctx.restore();
 }
 
 /**
- * Fungsi utama render overlay Filter AR Rias Wajah Sikatri (Korektif 8 Tahap & Beauty Filter Materi)
+ * Fungsi utama render overlay Filter AR Merias Wajah Sikatri (Korektif 8 Tahap & Beauty Filter Materi)
  * dengan Full GPU WebGL Bilateral Skin Smoothing, EMA Landmark Smoothing (alpha = 0.5), dan Mode Debug opsional.
  */
 export function gambarOverlaySikatri({
@@ -2156,6 +2174,7 @@ export function gambarOverlaySikatri({
     warnaFoundation = "natural",
     posisiSplitPersen = 50,
     titikJerawatKustom = [],
+    simulasiKelainan = true,
     tahanWajahAsli = false,
     ukuranPersen,
     transparansiPersen,
@@ -2270,7 +2289,8 @@ export function gambarOverlaySikatri({
     warnaFoundation,
     titikJerawatKustom,
     tampilkanSiluetSintetis,
-    simulasikanKelainanKulit: !presetBeautyMateri || tampilkanSiluetSintetis,
+    simulasikanKelainanKulit: (!presetBeautyMateri && simulasiKelainan) || tampilkanSiluetSintetis,
+    izinkanTitikBawaan: simulasiKelainan,
   };
 
   // 3. Mode Khusus Embedded Live Beauty Filter di Halaman Materi (/materi/[id])
@@ -2308,8 +2328,8 @@ export function gambarOverlaySikatri({
         lebarCanvas,
         tinggiCanvas,
         splitX,
-        labelKiri: "SEBELUM",
-        labelKanan: "SESUDAH (FILTER)",
+        labelKiri: "Sebelum",
+        labelKanan: "Sesudah",
       });
     } else {
       renderSatuTahapSikatri(tahapTarget, konteksTahap, pakaiSentuhanAkhir);
@@ -2317,7 +2337,7 @@ export function gambarOverlaySikatri({
     return;
   }
 
-  // 4. Render 8 Tahapan Rias Wajah Sikatri di AR Studio (/ar) dengan Full WebGL Beauty Pipeline
+  // 4. Render 8 Tahapan Merias Wajah Sikatri di AR Studio (/ar) dengan Full WebGL Beauty Pipeline
   if (!tahanWajahAsli) {
     if (tahap === 7) {
       // Tahap 7 (8/8): Split-Screen Vertikal: Kiri Tahap 0 (Sebelum), Kanan Tahap 6 (Full WebGL Beauty Sesudah)
@@ -2333,7 +2353,7 @@ export function gambarOverlaySikatri({
       renderSatuTahapSikatri(0, konteksTahap, false);
       ctx.restore();
 
-      // Sisi Kanan: Tahap 6 (Hasil Akhir Rias Wajah Sikatri + Full WebGL Smooth Skin)
+      // Sisi Kanan: Tahap 6 (Hasil Akhir Merias Wajah Sikatri + Full WebGL Smooth Skin)
       ctx.save();
       ctx.beginPath();
       ctx.rect(splitX, 0, lebarCanvas - splitX, tinggiCanvas);
